@@ -21,14 +21,19 @@ const BACKEND_URL = (
     : rawDuo || LIVE_URL
 ).replace(/\/$/, "");
 
-/** Fetch helper that includes auth for both web (cookies) and native (Bearer token) */
+/** Fetch helper that includes auth for both web and native (Bearer token + cookies) */
 function duoFetch(path: string, body: Record<string, unknown>) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (isNative()) {
-    const token = getNativeToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
+  let token = getNativeToken();
+  if (!token && !isNative()) {
+    try {
+      token = localStorage.getItem("auth_token_web");
+    } catch {}
+  }
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
   return fetch(`${BACKEND_URL}${path}`, {
     method: "POST",

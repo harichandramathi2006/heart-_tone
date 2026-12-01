@@ -3,13 +3,13 @@ import mongoose, { Schema, Document } from "mongoose";
 export interface IDuoSession extends Document {
   code: string;
   host: {
-    userId: mongoose.Types.ObjectId;
+    userId: mongoose.Types.ObjectId | string | null;
     name: string;
     socketId: string | null;
     connected: boolean;
   };
   guest: {
-    userId: mongoose.Types.ObjectId | null;
+    userId: mongoose.Types.ObjectId | string | null;
     name: string | null;
     socketId: string | null;
     connected: boolean;
@@ -45,13 +45,13 @@ const DuoSessionSchema = new Schema<IDuoSession>(
   {
     code: { type: String, required: true, unique: true, index: true },
     host: {
-      userId: { type: Schema.Types.ObjectId, ref: "User" },
+      userId: { type: Schema.Types.Mixed, default: null },
       name: String,
       socketId: { type: String, default: null },
       connected: { type: Boolean, default: false },
     },
     guest: {
-      userId: { type: Schema.Types.ObjectId, default: null },
+      userId: { type: Schema.Types.Mixed, default: null },
       name: { type: String, default: null },
       socketId: { type: String, default: null },
       connected: { type: Boolean, default: false },

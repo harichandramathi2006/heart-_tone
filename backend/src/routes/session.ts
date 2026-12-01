@@ -1,7 +1,6 @@
 import { Router, Response } from "express";
 import { nanoid } from "nanoid";
 import { DuoSession } from "../models/DuoSession.js";
-import { authMiddleware, AuthRequest } from "../middleware/auth.js";
 import { softAuth, SoftAuthRequest } from "../middleware/softAuth.js";
 
 const router = Router();
@@ -9,8 +8,8 @@ const router = Router();
 // POST /api/session/create
 router.post(
   "/create",
-  authMiddleware,
-  async (req: AuthRequest, res: Response): Promise<void> => {
+  softAuth,
+  async (req: SoftAuthRequest, res: Response): Promise<void> => {
     try {
       const { hostName } = req.body;
       const code = nanoid(6).toUpperCase();
@@ -18,7 +17,7 @@ router.post(
       const session = await DuoSession.create({
         code,
         host: {
-          userId: req.userId,
+          userId: (req.userId || `guest_${nanoid(8)}`) as any,
           name: hostName || "Host",
           socketId: null,
           connected: false,
@@ -43,8 +42,12 @@ router.post(
 router.post("/join", softAuth, async (req: SoftAuthRequest, res: Response): Promise<void> => {
   try {
     const { code, guestName } = req.body;
+    if (!code || typeof code !== "string") {
+      res.status(400).json({ error: "Room code is required" });
+      return;
+    }
 
-    const session = await DuoSession.findOne({ code: code.toUpperCase() });
+    const session = await DuoSession.findOne({ code: code.trim().toUpperCase() });
     if (!session) {
       res.status(404).json({ error: "Session not found" });
       return;
