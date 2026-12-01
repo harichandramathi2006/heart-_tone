@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { X, GripVertical, Trash2, Plus } from "lucide-react";
+import { X, GripVertical, Trash2, Plus, ChevronUp, ChevronDown } from "lucide-react";
 import { EqBars } from "../ui/EqBars";
 import { bestImg, getArtists, fmt, onImgErr } from "../../lib/helpers";
 import { FALLBACK_IMG } from "../../lib/constants";
@@ -45,7 +45,7 @@ export const QueuePanel = ({
 
   // ── Autoplay preview ─────────────────────────────────────────────
   const { autoplay } = usePlayerStore();
-  const { addLast } = useQueueStore();
+  const { addLast, clearUpcoming } = useQueueStore();
   const [autoplaySongs, setAutoplaySongs] = useState<any[]>([]);
   const [autoplayLoading, setAutoplayLoading] = useState(false);
   const [autoplayFilter, setAutoplayFilter] = useState<"similar" | "popular" | "discover">("similar");
@@ -116,22 +116,27 @@ export const QueuePanel = ({
 
   return (
     <div
-      className="fixed right-0 top-0 bottom-[7.5rem] md:bottom-20 w-full md:w-72 z-40 flex flex-col animate-slideInRight border-l border-white/[0.06]"
-      style={{
-        background: "rgba(10,10,10,0.95)",
-        backdropFilter: "blur(24px)",
-      }}
+      className="fixed right-0 top-0 bottom-[8.75rem] md:bottom-[4.75rem] w-full md:w-80 z-40 flex flex-col animate-slideInRight border-l border-white/[0.06] bg-[#0a0a0c]/98 md:bg-[#0a0a0c]/92 md:backdrop-blur-2xl"
     >
       <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.04]">
         <h3 className="font-semibold text-white text-[13px]">Queue</h3>
         <span className="text-[10px] text-white/25 tabular-nums mr-auto ml-2">
           {queue.length} {queue.length === 1 ? "song" : "songs"}
         </span>
+        {upcoming.length > 0 && (
+          <button
+            onClick={clearUpcoming}
+            className="text-[11px] font-semibold text-white/40 hover:text-red-400 mr-3 px-2 py-1 rounded-lg hover:bg-white/[0.05] transition-colors"
+            title="Clear upcoming songs"
+          >
+            Clear
+          </button>
+        )}
         <button
           onClick={onClose}
-          className="text-white/30 hover:text-white transition-colors p-1 rounded-full hover:bg-white/10"
+          className="text-white/40 hover:text-white transition-colors p-1.5 rounded-full hover:bg-white/10"
         >
-          <X size={15} />
+          <X size={16} />
         </button>
       </div>
 
@@ -223,8 +228,8 @@ export const QueuePanel = ({
                     : "hover:bg-white/[0.04] border border-transparent"
               }`}
             >
-              {/* Drag handle */}
-              <div className="flex-shrink-0 cursor-grab active:cursor-grabbing text-white/15 hover:text-white/40 transition-colors touch-none">
+              {/* Drag handle (desktop) */}
+              <div className="hidden md:flex flex-shrink-0 cursor-grab active:cursor-grabbing text-white/15 hover:text-white/40 transition-colors touch-none">
                 <GripVertical size={14} />
               </div>
 
@@ -246,20 +251,44 @@ export const QueuePanel = ({
                 </div>
               </button>
 
-              {/* Duration + remove */}
-              <span className="text-[10px] text-white/20 tabular-nums flex-shrink-0">
-                {fmt(s.duration)}
-              </span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRemove(toAbsolute(i));
-                }}
-                className="p-1 rounded-lg text-white/15 hover:text-red-400 hover:bg-white/[0.06] transition-all opacity-0 group-hover:opacity-100 flex-shrink-0"
-                title="Remove from queue"
-              >
-                <Trash2 size={12} />
-              </button>
+              {/* Touch-friendly reorder + remove controls */}
+              <div className="flex items-center gap-0.5 flex-shrink-0">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (i > 0) onMove(toAbsolute(i), toAbsolute(i - 1));
+                  }}
+                  disabled={i === 0}
+                  className="p-1.5 rounded-lg text-white/45 hover:text-white hover:bg-white/[0.06] disabled:opacity-15 transition-colors"
+                  title="Move up"
+                  aria-label="Move song up in queue"
+                >
+                  <ChevronUp size={14} />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (i < upcoming.length - 1) onMove(toAbsolute(i), toAbsolute(i + 1));
+                  }}
+                  disabled={i === upcoming.length - 1}
+                  className="p-1.5 rounded-lg text-white/45 hover:text-white hover:bg-white/[0.06] disabled:opacity-15 transition-colors"
+                  title="Move down"
+                  aria-label="Move song down in queue"
+                >
+                  <ChevronDown size={14} />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemove(toAbsolute(i));
+                  }}
+                  className="p-1.5 rounded-lg text-white/40 hover:text-red-400 hover:bg-white/[0.06] transition-all opacity-75 md:opacity-0 md:group-hover:opacity-100 flex-shrink-0"
+                  title="Remove from queue"
+                  aria-label="Remove song from queue"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
             </div>
           );
         })}
@@ -320,10 +349,10 @@ export const QueuePanel = ({
                 </span>
                 <button
                   onClick={() => addLast(s)}
-                  className="p-1 rounded-lg text-white/15 hover:text-sp-green hover:bg-sp-green/10 transition-all opacity-0 group-hover:opacity-100 flex-shrink-0"
+                  className="p-1.5 rounded-lg text-white/45 hover:text-sp-green hover:bg-sp-green/10 transition-all opacity-75 md:opacity-0 md:group-hover:opacity-100 flex-shrink-0"
                   title="Add to queue"
                 >
-                  <Plus size={12} />
+                  <Plus size={14} />
                 </button>
               </div>
             ))}

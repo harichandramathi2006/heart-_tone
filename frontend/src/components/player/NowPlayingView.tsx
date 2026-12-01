@@ -13,6 +13,7 @@ import {
   VolumeX,
   Heart,
   ChevronDown,
+  ChevronUp,
   MoreHorizontal,
   ListMusic,
   GripVertical,
@@ -36,6 +37,7 @@ import { useUIStore } from "../../store/uiStore";
 import { useOfflineStore } from "../../store/offlineStore";
 import { useDownloadStore } from "../../store/downloadStore";
 import { usePlayerStore } from "../../store/playerStore";
+import { useQueueStore } from "../../store/queueStore";
 import { downloadSong } from "../../utils/downloadSong";
 import { EqBars } from "../ui/EqBars";
 import { ArtistLinks } from "../ui/ArtistLinks";
@@ -470,8 +472,12 @@ export const NowPlayingView = ({
             </div>
           </div>
 
-          {/* Progress bar */}
-          <div className="mb-1">
+          {/* Progress bar (stopPropagation prevents swipe-down close while scrubbing) */}
+          <div
+            className="mb-1 py-1.5"
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+          >
             <input
               type="range"
               min={0}
@@ -481,7 +487,8 @@ export const NowPlayingView = ({
               onChange={(e) => onSeek(+e.target.value)}
               onPointerDown={onSeekStart}
               onPointerUp={onSeekEnd}
-              className="progress-bar progress-glow w-full h-1.5 rounded-full cursor-pointer"
+              aria-label="Seek song position"
+              className="progress-bar progress-glow w-full h-2 sm:h-1.5 rounded-full cursor-pointer"
               style={
                 {
                   "--progress": `${duration ? currentTime / duration : 0}`,
@@ -598,20 +605,35 @@ export const NowPlayingView = ({
                       {upcoming.length === 1 ? "track" : "tracks"}
                     </span>
                   </div>
-                  {upcoming.length > 1 && (
-                    <button
-                      onClick={onShuffleQueue}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold transition-all duration-200 active:scale-95 bg-white/[0.06] hover:bg-white/[0.1] text-white/50 hover:text-white"
-                      title="Shuffle upcoming queue"
-                    >
-                      <Shuffle size={12} />
-                      Shuffle
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {upcoming.length > 1 && (
+                      <button
+                        onClick={onShuffleQueue}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold transition-all duration-200 active:scale-95 bg-white/[0.06] hover:bg-white/[0.1] text-white/50 hover:text-white"
+                        title="Shuffle upcoming queue"
+                      >
+                        <Shuffle size={12} />
+                        Shuffle
+                      </button>
+                    )}
+                    {upcoming.length > 0 && (
+                      <button
+                        onClick={() => useQueueStore.getState().clearUpcoming()}
+                        className="px-2.5 py-1 rounded-full text-[10px] font-semibold transition-all duration-200 active:scale-95 bg-white/[0.06] hover:bg-red-500/15 text-white/45 hover:text-red-400"
+                        title="Clear upcoming tracks"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Queue list */}
-                <div className="max-h-48 sm:max-h-56 lg:max-h-72 overflow-y-auto hide-scrollbar space-y-0.5">
+                {/* Queue list (stopPropagation allows smooth queue scrolling & reordering on mobile) */}
+                <div
+                  className="max-h-56 sm:max-h-60 lg:max-h-72 overflow-y-auto hide-scrollbar space-y-0.5 overscroll-contain"
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onTouchMove={(e) => e.stopPropagation()}
+                >
                   {/* ── Played songs (dimmed) ── */}
                   {played.length > 0 && (
                     <>
@@ -700,8 +722,8 @@ export const NowPlayingView = ({
                               : "hover:bg-white/[0.04] border border-transparent"
                             }`}
                         >
-                          {/* Drag handle */}
-                          <div className="flex-shrink-0 cursor-grab active:cursor-grabbing text-white/15 hover:text-white/40 transition-colors touch-none">
+                          {/* Drag handle (desktop) */}
+                          <div className="hidden md:flex flex-shrink-0 cursor-grab active:cursor-grabbing text-white/15 hover:text-white/40 transition-colors touch-none">
                             <GripVertical size={14} />
                           </div>
 
@@ -725,20 +747,44 @@ export const NowPlayingView = ({
                             </div>
                           </button>
 
-                          {/* Duration + remove */}
-                          <span className="text-[10px] text-white/20 tabular-nums flex-shrink-0">
-                            {fmt(s.duration)}
-                          </span>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemove?.(toAbsolute(i));
-                            }}
-                            className="p-1 rounded-lg text-white/15 hover:text-red-400 hover:bg-white/[0.06] transition-all opacity-0 group-hover:opacity-100 flex-shrink-0"
-                            title="Remove from queue"
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                          {/* Tap-friendly reorder & remove controls (mobile + desktop) */}
+                          <div className="flex items-center gap-0.5 flex-shrink-0">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (i > 0) onMove?.(toAbsolute(i), toAbsolute(i - 1));
+                              }}
+                              disabled={i === 0}
+                              className="p-1.5 rounded-lg text-white/45 hover:text-white hover:bg-white/[0.06] disabled:opacity-15 transition-colors"
+                              title="Move up"
+                              aria-label="Move song up"
+                            >
+                              <ChevronUp size={14} />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (i < upcoming.length - 1) onMove?.(toAbsolute(i), toAbsolute(i + 1));
+                              }}
+                              disabled={i === upcoming.length - 1}
+                              className="p-1.5 rounded-lg text-white/45 hover:text-white hover:bg-white/[0.06] disabled:opacity-15 transition-colors"
+                              title="Move down"
+                              aria-label="Move song down"
+                            >
+                              <ChevronDown size={14} />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRemove?.(toAbsolute(i));
+                              }}
+                              className="p-1.5 rounded-lg text-white/40 hover:text-red-400 hover:bg-white/[0.06] transition-all opacity-75 md:opacity-0 md:group-hover:opacity-100 flex-shrink-0"
+                              title="Remove from queue"
+                              aria-label="Remove from queue"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
                         </div>
                       );
                     })

@@ -105,12 +105,14 @@ export const PlayerBar = ({
 
   return (
     <div className="fixed bottom-[4.5rem] md:bottom-0 left-0 right-0 z-40 select-none">
-      {/* ── Mobile progress bar (thin line at top of bar) ──── */}
-      <div className="md:hidden w-full h-1 bg-white/[0.08] relative">
+      {/* ── Mobile progress bar (easy touch-scrubbing playing line) ── */}
+      <div className="md:hidden w-full h-1.5 bg-white/[0.1] relative">
         <div
           className="absolute inset-y-0 left-0 bg-sp-green rounded-r-full transition-[width] duration-150 ease-linear"
           style={{ width: `${progress * 100}%` }}
-        />
+        >
+          <span className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,42,95,0.8)]" />
+        </div>
         {/* Touch-friendly invisible seek area */}
         <input
           type="range"
@@ -122,7 +124,8 @@ export const PlayerBar = ({
           onPointerDown={onSeekStart}
           onPointerUp={onSeekEnd}
           disabled={!currentSong}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+          aria-label="Seek song position"
+          className="absolute -top-2.5 left-0 w-full h-6 opacity-0 cursor-pointer disabled:cursor-default z-10"
           style={{ margin: 0, padding: 0 }}
         />
       </div>
@@ -270,6 +273,16 @@ export const PlayerBar = ({
             className="text-white/70 p-2 hover:text-white hover:scale-110 transition-all"
           >
             <SkipForward size={18} className="fill-current" />
+          </button>
+          <button
+            onClick={onToggleQueue}
+            title="Queue"
+            aria-label="Toggle Queue"
+            className={`p-2 rounded-lg transition-colors ${
+              queueOpen ? "text-sp-green bg-sp-green/10" : "text-white/55 active:text-white"
+            }`}
+          >
+            <ListMusic size={17} />
           </button>
         </div>
 

@@ -16,6 +16,7 @@ interface QueueActions {
   remove: (index: number) => void;
   move: (from: number, to: number) => void;
   clear: () => void;
+  clearUpcoming: () => void;
   shuffle: () => void;
   unshuffle: () => void;
   next: (repeatMode: "off" | "one" | "all") => Song | null;
@@ -80,6 +81,11 @@ export const useQueueStore = create<QueueState & QueueActions>((set, get) => ({
     }),
 
   clear: () => set({ queue: [], queueIndex: 0, history: [] }),
+
+  clearUpcoming: () =>
+    set((s) => ({
+      queue: s.queue.slice(0, s.queueIndex + 1),
+    })),
 
   shuffle: () =>
     set((s) => {
