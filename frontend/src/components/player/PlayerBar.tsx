@@ -129,12 +129,11 @@ export const PlayerBar = ({
 
       {/* ── Bar content ────────────────────────────────────── */}
       <div
-        className="h-16 md:h-[4.75rem] flex items-center px-3 md:px-5 gap-2 md:gap-3"
+        className="h-16 md:h-[4.75rem] flex items-center px-3 md:px-5 gap-2 md:gap-3 md:backdrop-blur-xl"
         style={{
           background:
-            "linear-gradient(to top, rgba(5,5,5,0.98), rgba(5,5,5,0.92))",
-          borderTop: "1px solid rgba(255,255,255,0.05)",
-          backdropFilter: "blur(24px)",
+            "linear-gradient(to top, rgba(8,8,10,0.98), rgba(10,10,14,0.95))",
+          borderTop: "1px solid rgba(255,255,255,0.06)",
         }}
       >
         {/* Ambient color glow */}

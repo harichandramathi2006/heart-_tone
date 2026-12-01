@@ -4,6 +4,7 @@ import { ListeningHistory } from "../models/ListeningHistory.js";
 import { authMiddleware, AuthRequest } from "../middleware/auth.js";
 import { softAuth, SoftAuthRequest } from "../middleware/softAuth.js";
 import { redisDel } from "../services/redis.js";
+import { invalidateDashboardMemoryCache } from "../services/dashboardEngine.js";
 import { maybeRecomputeTaste, recordCooccurrence } from "../services/recommendationEngine.js";
 import { recordRecommendationEvent } from "../services/eventPipeline.js";
 
@@ -53,6 +54,7 @@ router.patch(
       }
 
       // Clear cached dashboard, taste, and recommendations so it rebuilds with new language prefs immediately
+      if (req.userId) invalidateDashboardMemoryCache(req.userId);
       await Promise.allSettled([
         redisDel(`dashboard:${req.userId}`),
         redisDel(`taste:${req.userId}`),
@@ -144,6 +146,7 @@ router.post(
       }
 
       // Invalidate the dashboard cache so "Continue Listening" stays fresh
+      if (req.userId) invalidateDashboardMemoryCache(req.userId);
       await redisDel(`dashboard:${req.userId}`).catch(() => {});
 
       // Fire-and-forget: update recommendation signals

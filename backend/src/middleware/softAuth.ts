@@ -11,13 +11,11 @@ export function softAuth(
     res: Response,
     next: NextFunction,
 ): void {
-    // Accept token from cookie OR Authorization header (for native APK)
-    let token = req.cookies?.saavn_token;
+    // Prefer Authorization header (reliable across mobile browsers & native APK), fallback to cookie
+    const authHeader = req.headers.authorization;
+    let token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
     if (!token) {
-        const authHeader = req.headers.authorization;
-        if (authHeader?.startsWith("Bearer ")) {
-            token = authHeader.slice(7);
-        }
+        token = req.cookies?.saavn_token;
     }
 
     // If no token exists, they are a guest. Just continue.

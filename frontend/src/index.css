@@ -67,19 +67,27 @@ body {
 
 /* ── Mobile Status Bar Safe Area Clearance ──────────────────────── */
 .pt-mobile-header {
+  padding-top: max(0.65rem, calc(env(safe-area-inset-top, 0px) + 0.5rem)) !important;
+}
+html.is-native .pt-mobile-header {
   padding-top: max(2.85rem, calc(env(safe-area-inset-top, 0px) + 0.75rem)) !important;
 }
 @media (min-width: 768px) {
-  .pt-mobile-header {
+  .pt-mobile-header,
+  html.is-native .pt-mobile-header {
     padding-top: 0.75rem !important;
   }
 }
 
 .pt-mobile-search {
+  padding-top: max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem)) !important;
+}
+html.is-native .pt-mobile-search {
   padding-top: max(2.85rem, calc(env(safe-area-inset-top, 0px) + 0.75rem)) !important;
 }
 @media (min-width: 768px) {
-  .pt-mobile-search {
+  .pt-mobile-search,
+  html.is-native .pt-mobile-search {
     padding-top: 1rem !important;
   }
 }
@@ -88,27 +96,42 @@ body {
 .smooth-scroll {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  scroll-behavior: smooth;
-  transform: translateZ(0);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 260px;
 }
 
 .pt-safe-or-3 {
   padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
 }
 
-/* ── Glassmorphism utilities ───────────────────────────────────── */
+/* ── Glassmorphism utilities (mobile-fast, desktop blur) ───────── */
 .glass {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(18, 18, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .glass-heavy {
-  background: rgba(18, 18, 18, 0.85);
-  backdrop-filter: blur(40px);
-  -webkit-backdrop-filter: blur(40px);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(14, 14, 18, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (min-width: 768px) {
+  .glass {
+    background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+  }
+
+  .glass-heavy {
+    background: rgba(18, 18, 18, 0.85);
+    backdrop-filter: blur(32px);
+    -webkit-backdrop-filter: blur(32px);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
 }
 
 /* ── Ambient glow utility ──────────────────────────────────────── */
@@ -141,7 +164,6 @@ body {
     radial-gradient(at 100% 100%, rgba(251, 113, 133, 0.1) 0px, transparent 50%),
     radial-gradient(at 0% 100%, rgba(244, 63, 94, 0.1) 0px, transparent 50%),
     #0d070b;
-  background-attachment: fixed;
 }
 
 .mesh-animate {

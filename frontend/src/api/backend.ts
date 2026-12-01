@@ -26,8 +26,22 @@ export function setNativeToken(token: string | null) {
   _nativeToken = token;
 }
 
+export function getAuthToken(): string | null {
+  if (_nativeToken) return _nativeToken;
+  if (!isNative() && typeof window !== "undefined") {
+    try {
+      const webToken = localStorage.getItem("auth_token_web");
+      if (webToken) {
+        _nativeToken = webToken;
+        return webToken;
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export function getNativeToken(): string | null {
-  return _nativeToken;
+  return getAuthToken();
 }
 
 /** Load token from Capacitor Preferences (call once on app start) */
@@ -70,7 +84,10 @@ export async function clearNativeToken(): Promise<void> {
       await Preferences.remove({ key: "auth_token" });
     } catch {}
   } else {
-    localStorage.removeItem("auth_token_web");
+    try {
+      localStorage.removeItem("auth_token_web");
+      localStorage.removeItem("ss_cached_user");
+    } catch {}
   }
 }
 
@@ -94,17 +111,18 @@ api.interceptors.request.use((config) => {
   }
 
   const isAdminRequest = config.url?.includes("/admin") || config.url?.includes("/api/feedback/admin");
+  const authToken = getAuthToken();
   if (isAdminRequest && _adminToken) {
     if (config.headers && typeof config.headers.set === 'function') {
       config.headers.set("Authorization", `Bearer ${_adminToken}`);
     } else {
       config.headers.Authorization = `Bearer ${_adminToken}`;
     }
-  } else if (_nativeToken) {
+  } else if (authToken) {
     if (config.headers && typeof config.headers.set === 'function') {
-      config.headers.set("Authorization", `Bearer ${_nativeToken}`);
+      config.headers.set("Authorization", `Bearer ${authToken}`);
     } else {
-      config.headers.Authorization = `Bearer ${_nativeToken}`;
+      config.headers.Authorization = `Bearer ${authToken}`;
     }
   }
   return config;
@@ -226,15 +244,17 @@ export async function resetPassword(
 }
 
 export async function getMe(): Promise<User | null> {
-  await ensureBackendAwake();
   try {
-    const { data } = await api.get("/api/auth/me", { timeout: 45000 });
-    return data.user;
+    const { data } = await api.get("/api/auth/me", { timeout: 25000 });
+    _wakeUpDone = true;
+    return data.user ?? null;
   } catch (err: any) {
     if (err?.response?.status === 401) {
       await clearNativeToken();
+      return null;
     }
-    return null;
+    // Re-throw network/timeout/cold-start errors so AuthContext keeps cached user session
+    throw err;
   }
 }
 

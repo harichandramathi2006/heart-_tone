@@ -87,14 +87,7 @@ function AppRouter() {
             <Route path="playlist/:id" element={<PlaylistPage />} />
             <Route path="song/:slug/:id" element={<SongSharePage />} />
             <Route path="song/:id" element={<SongSharePage />} />
-            <Route
-              path="soullink"
-              element={
-                <ProtectedRoute>
-                  <SoulLinkPage />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="soullink" element={<SoulLinkPage />} />
             <Route
               path="import"
               element={

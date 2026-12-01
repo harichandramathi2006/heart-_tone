@@ -134,11 +134,13 @@ router.post(
 
       res.status(201).json({
         user: {
+          _id: user._id,
           id: user._id,
           name: user.name,
           email: user.email,
           username: user.username,
           photoURL: user.photoURL,
+          preferences: user.preferences,
           onboardingComplete: user.onboardingComplete,
           authProvider: user.authProvider,
         },
@@ -198,11 +200,13 @@ router.post(
 
       res.json({
         user: {
+          _id: user._id,
           id: user._id,
           name: user.name,
           email: user.email,
           username: user.username,
           photoURL: user.photoURL,
+          preferences: user.preferences,
           onboardingComplete: user.onboardingComplete,
           authProvider: user.authProvider,
         },
@@ -606,7 +610,7 @@ router.get(
       }
       const user = await User.findById(req.userId)
         .select("-likedSongs")
-        .maxTimeMS(2500);
+        .maxTimeMS(8000);
       if (!user) {
         res.status(404).json({ error: "User not found" });
         return;

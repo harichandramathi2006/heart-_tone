@@ -161,6 +161,8 @@ function GoogleBtn({
         shape="pill"
         text="continue_with"
         width="280"
+        itp_support={true}
+        use_fedcm_for_prompt={true}
       />
     </div>
   );

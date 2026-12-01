@@ -229,10 +229,7 @@ export function AppLayout() {
           {/* Top Header */}
           {!isSearchPage && (
             <header
-              className="pt-mobile-header flex-shrink-0 flex items-center gap-3 px-3.5 sm:px-6 pb-2.5 md:pb-3 sticky top-0 z-20 bg-[#060606]/95 md:backdrop-blur-xl border-b border-white/[0.04]"
-              style={{
-                paddingTop: "max(2.85rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))",
-              }}
+              className="pt-mobile-header flex-shrink-0 flex items-center gap-3 px-3.5 sm:px-6 pb-2.5 md:pb-3 sticky top-0 z-20 bg-[#08080a]/95 md:backdrop-blur-xl border-b border-white/[0.04]"
             >
               <button
                 onClick={() => navigate("/")}

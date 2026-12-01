@@ -23,6 +23,9 @@ if (import.meta.env.VITE_PREVIEW_OFFLINE === "true") {
 
 // Initialise native plugins (no-op on web)
 initCapacitor();
+if (isNative()) {
+  document.documentElement.classList.add("is-native");
+}
 
 // Listen for deep link auth callback (native Google OAuth flow)
 if (isNative()) {

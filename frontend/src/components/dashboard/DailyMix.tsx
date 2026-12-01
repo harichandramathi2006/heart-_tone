@@ -54,7 +54,7 @@ export const DailyMix = ({ currentSong, isPlaying, onPlay }: DailyMixProps) => {
 
   if (failed || !songs || songs.length === 0) {
     return (
-      <div className="mb-10 p-6 rounded-3xl bg-gradient-to-r from-white/[0.04] to-white/[0.01] border border-white/[0.08] backdrop-blur-xl">
+      <div className="mb-6 md:mb-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-white/[0.04] to-white/[0.01] border border-white/[0.08] md:backdrop-blur-xl">
         <div className="flex items-center gap-3 mb-2">
           <div className="w-8 h-8 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-400 border border-amber-500/20">
             <Sparkles size={16} />
@@ -88,7 +88,7 @@ export const DailyMix = ({ currentSong, isPlaying, onPlay }: DailyMixProps) => {
         className="flex overflow-x-auto hide-scrollbar pb-2 -mx-4 px-4 gap-3"
         style={{ scrollSnapType: "x proximity" }}
       >
-        {songs.map((song, idx) => (
+        {songs.slice(0, 14).map((song, idx) => (
           <div key={`${song.id}-${idx}`} style={{ scrollSnapAlign: "start" }}>
             <SongCard
               song={song}

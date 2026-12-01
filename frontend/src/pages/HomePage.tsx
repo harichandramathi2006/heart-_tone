@@ -17,7 +17,7 @@
      - lucide-react icons (Play, Pause, Heart, MoreHorizontal, ChevronRight, Shuffle, Sparkles)
    ─────────────────────────────────────────────────────────────── */
 
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef, useMemo, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Play,
@@ -77,9 +77,9 @@ const EqBarsInline = ({ size = "sm" as "sm" | "lg" }) => {
 };
 
 /* =====================================================================
-   SONG CARD (with size variant: "md" | "lg")
+   SONG CARD (with size variant: "md" | "lg", mobile-optimized & memoized)
    ===================================================================== */
-const SongCardInline = ({
+const SongCardInline = memo(({
   song,
   isCurrent,
   isPlaying,
@@ -92,68 +92,52 @@ const SongCardInline = ({
   onPlay: () => void;
   size?: "md" | "lg";
 }) => {
-  const [hov, setHov] = useState(false);
-  const showContextMenu = useUIStore((s) => s.showContextMenu);
   const { likedSongs, handleLike } = useApp();
   const img = bestImg(song.image) || FALLBACK_IMG;
   const isLiked = !!likedSongs[song.id];
 
   const isLg = size === "lg";
-  const w = isLg ? "w-56" : "w-[10.5rem]";
-  const p = isLg ? "p-3.5" : "p-3";
-  const titleSize = isLg ? "text-[15px]" : "text-[13px]";
-  const subSize = isLg ? "text-[12px]" : "text-[11px]";
-  const playBtnSize = isLg ? "w-14 h-14" : "w-12 h-12";
-  const playIconSize = isLg ? 19 : 17;
+  const w = isLg ? "w-44 sm:w-56" : "w-[8.75rem] sm:w-[10.5rem]";
+  const p = isLg ? "p-2.5 sm:p-3.5" : "p-2 sm:p-3";
+  const titleSize = isLg ? "text-[13px] sm:text-[15px]" : "text-[12px] sm:text-[13px]";
+  const subSize = isLg ? "text-[11px] sm:text-[12px]" : "text-[10px] sm:text-[11px]";
+  const playBtnSize = isLg ? "w-11 h-11 sm:w-14 sm:h-14" : "w-10 h-10 sm:w-12 sm:h-12";
+  const playIconSize = isLg ? 18 : 16;
 
   return (
     <div
-      onMouseEnter={() => setHov(true)}
-      onMouseLeave={() => setHov(false)}
       onClick={onPlay}
       onContextMenu={(e) => {
         e.preventDefault();
-        showContextMenu(e.clientX, e.clientY, song);
+        useUIStore.getState().showContextMenu(e.clientX, e.clientY, song);
       }}
-      className={`${w} ${p} rounded-2xl cursor-pointer transition-all duration-300 group ${
+      className={`${w} ${p} rounded-2xl cursor-pointer transition-colors duration-200 group md:hover:-translate-y-1 ${
         isCurrent
           ? "bg-sp-green/[0.06] border border-sp-green/20"
           : "bg-white/[0.02] hover:bg-white/[0.06] border border-transparent hover:border-white/[0.06]"
       }`}
-      style={{
-        boxShadow: hov
-          ? "0 12px 48px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.04)"
-          : isCurrent
-            ? "0 4px 24px rgba(29,185,84,0.15)"
-            : "none",
-        transform: hov ? "translateY(-4px)" : "translateY(0)",
-      }}
     >
-      <div className="relative mb-3 rounded-xl overflow-hidden">
+      <div className="relative mb-2 sm:mb-3 rounded-xl overflow-hidden bg-white/[0.04]">
         <img
           src={img}
+          alt={song.name || ""}
           onError={onImgErr}
           loading="lazy"
-          className={`w-full aspect-square object-cover transition-all duration-500 ${
-            hov ? "scale-110 brightness-[0.35]" : ""
-          }`}
+          decoding="async"
+          className="w-full aspect-square object-cover transition-transform duration-300 md:group-hover:scale-105 md:group-hover:brightness-50"
         />
         <div
-          className={`absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent transition-opacity duration-300 ${
-            hov ? "opacity-100" : "opacity-0"
-          }`}
+          className="hidden md:block absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200"
         />
         <div
-          className={`absolute top-1.5 right-1.5 flex gap-1 z-20 transition-opacity duration-200 ${
-            hov ? "opacity-100" : "opacity-0"
-          }`}
+          className="hidden md:flex absolute top-1.5 right-1.5 gap-1 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
         >
           <button
             onClick={(e) => {
               e.stopPropagation();
               handleLike(song);
             }}
-            className="w-7 h-7 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center hover:bg-black/80 transition-all"
+            className="w-7 h-7 rounded-full bg-black/75 flex items-center justify-center hover:bg-black/90 transition-colors"
             aria-label="Like"
           >
             <Heart
@@ -164,20 +148,20 @@ const SongCardInline = ({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              showContextMenu(e.clientX, e.clientY, song);
+              useUIStore.getState().showContextMenu(e.clientX, e.clientY, song);
             }}
-            className="w-7 h-7 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center hover:bg-black/80 transition-all"
+            className="w-7 h-7 rounded-full bg-black/75 flex items-center justify-center hover:bg-black/90 transition-colors"
             aria-label="More"
           >
             <MoreHorizontal size={12} className="text-white" />
           </button>
         </div>
         <div
-          className={`absolute inset-0 flex items-center justify-center pointer-events-none transition-all duration-300 ${
-            hov || (isCurrent && isPlaying) ? "opacity-100" : "opacity-0"
+          className={`absolute inset-0 flex items-center justify-center pointer-events-none transition-opacity duration-200 ${
+            isCurrent && isPlaying ? "opacity-100" : "opacity-0 md:group-hover:opacity-100"
           }`}
         >
-          {isCurrent && isPlaying && !hov ? (
+          {isCurrent && isPlaying ? (
             <EqBarsInline size="lg" />
           ) : (
             <button
@@ -185,18 +169,14 @@ const SongCardInline = ({
                 e.stopPropagation();
                 onPlay();
               }}
-              className={`${playBtnSize} rounded-full bg-sp-green flex items-center justify-center hover:scale-110 transition-all duration-200 pointer-events-auto`}
-              style={{ boxShadow: "0 6px 24px rgba(29,185,84,0.5)" }}
-              aria-label={isCurrent && isPlaying ? "Pause" : "Play"}
+              className={`${playBtnSize} rounded-full bg-sp-green flex items-center justify-center md:hover:scale-110 transition-transform duration-200 pointer-events-auto`}
+              style={{ boxShadow: "0 6px 20px rgba(29,185,84,0.45)" }}
+              aria-label="Play"
             >
-              {isCurrent && isPlaying ? (
-                <Pause size={playIconSize} className="text-black fill-black" />
-              ) : (
-                <Play
-                  size={playIconSize}
-                  className="text-black fill-black ml-0.5"
-                />
-              )}
+              <Play
+                size={playIconSize}
+                className="text-black fill-black ml-0.5"
+              />
             </button>
           )}
         </div>
@@ -208,7 +188,7 @@ const SongCardInline = ({
       >
         {song.name}
       </p>
-      <p className={`${subSize} text-sp-sub/70 truncate mt-1`}>
+      <p className={`${subSize} text-sp-sub/70 truncate mt-0.5 sm:mt-1`}>
         <ArtistLinks song={song} />
       </p>
       {song.reason && (
@@ -218,7 +198,8 @@ const SongCardInline = ({
       )}
     </div>
   );
-};
+});
+SongCardInline.displayName = "SongCardInline";
 
 /* =====================================================================
    SONG ROW (compact list item)
@@ -355,7 +336,7 @@ const HSectionInline = ({
   const navigate = useNavigate();
 
   return (
-    <div className="mb-10">
+    <div className="mb-6 md:mb-10">
       {!hideHeader && title && (
         <SectionHeader
           title={title}
@@ -364,13 +345,13 @@ const HSectionInline = ({
       )}
 
       <div
-        className={`flex overflow-x-auto hide-scrollbar pb-2 -mx-4 px-4 ${
-          isLg ? "gap-4" : "gap-3"
+        className={`flex overflow-x-auto hide-scrollbar overscroll-x-contain pb-2 -mx-4 px-4 ${
+          isLg ? "gap-3 sm:gap-4" : "gap-2.5 sm:gap-3"
         }`}
-        style={{ scrollSnapType: "x proximity" }}
+        style={{ scrollSnapType: "x proximity", WebkitOverflowScrolling: "touch" }}
       >
         {songs.length > 0
-          ? songs.map((s, idx) => (
+          ? songs.slice(0, 14).map((s, idx) => (
               <div
                 key={`${s.id}-${idx}`}
                 style={{ scrollSnapAlign: "start" }}
@@ -437,19 +418,19 @@ const SectionHeader = ({
   onSeeAll?: () => void;
   action?: React.ReactNode;
 }) => (
-  <div className="flex items-end justify-between mb-5 px-1">
+  <div className="flex items-end justify-between mb-3.5 md:mb-5 px-0.5 sm:px-1">
     <div className="flex items-center gap-3 min-w-0">
       {icon && (
-        <span className="text-base w-9 h-9 flex items-center justify-center rounded-xl bg-white/[0.04] border border-white/[0.06]">
+        <span className="text-base w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-xl bg-white/[0.04] border border-white/[0.06]">
           {icon}
         </span>
       )}
       <div className="min-w-0">
-        <h2 className="text-[22px] font-bold text-white tracking-tight leading-none">
+        <h2 className="text-[18px] sm:text-[20px] md:text-[22px] font-bold text-white tracking-tight leading-none truncate">
           {title}
         </h2>
         {subtitle && (
-          <p className="text-[13px] text-white/40 mt-1.5 leading-none">
+          <p className="text-[11px] sm:text-[13px] text-white/40 mt-1 sm:mt-1.5 leading-none truncate">
             {subtitle}
           </p>
         )}
@@ -626,10 +607,11 @@ const QuickPicksList = ({
                       alt={s.name}
                       className="w-full h-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-transparent flex flex-col justify-end p-2">
                       {isCurrent && (
-                        <div className="absolute top-1.5 left-1.5 bg-black/60 backdrop-blur-sm rounded-full p-1 border border-sp-green/20">
+                        <div className="absolute top-1.5 left-1.5 bg-black/75 rounded-full p-1 border border-sp-green/20">
                           {isPlaying ? (
                             <div className="flex gap-[2px] items-end h-2.5 px-0.5">
                               <div className="w-[1.5px] bg-sp-green rounded-full animate-pulse h-2.5" />
@@ -655,7 +637,7 @@ const QuickPicksList = ({
                         className="absolute -top-1 -right-1 w-10 h-10 flex items-center justify-center text-white/80 active:text-white active:scale-95 transition-transform z-20"
                         aria-label="Options"
                       >
-                        <span className="w-6.5 h-6.5 rounded-full bg-black/70 backdrop-blur-md flex items-center justify-center border border-white/15 shadow-md">
+                        <span className="w-6.5 h-6.5 rounded-full bg-black/75 flex items-center justify-center border border-white/15">
                           <MoreHorizontal size={12} />
                         </span>
                       </button>
@@ -808,7 +790,7 @@ const FEATURE_SHOWCASE = [
     icon: Users,
     badge: "Duo Sync",
     actionText: "Join Room",
-    requiresAuth: true,
+    requiresAuth: false,
     authReason: "Sign in to use HeartLink shared listening",
     route: "/soullink",
     gradient: "from-sp-green/20 via-rose-950/10 to-transparent border-sp-green/30",
@@ -952,7 +934,7 @@ export const HomePage = () => {
 
 
   const newReleasesList = normalizedNewReleases.slice(0, 24);
-  const isLoading = !dashboard && (dashboardLoading || (authLoading && typeof window !== "undefined" && !!localStorage.getItem("auth_token_web")));
+  const isLoading = !dashboard && (dashboardLoading || (authLoading && !user && typeof window !== "undefined" && !!localStorage.getItem("auth_token_web")));
 
   const handleShuffle = () => {
     if (!quickPicks.length) return;
@@ -1002,16 +984,16 @@ export const HomePage = () => {
            ═════════════════════════════════════════════════════════════════ */
         <>
           {/* Greeting */}
-          <div className="mb-7">
-            <h1 className="text-[28px] md:text-[32px] font-black text-white tracking-tight leading-tight">
+          <div className="mb-5 md:mb-7 pt-1">
+            <h1 className="text-[22px] sm:text-[28px] md:text-[32px] font-black text-white tracking-tight leading-tight">
               {localGreeting}
             </h1>
-            <p className="text-white/40 text-sm mt-1.5">{localSubtitle}</p>
+            <p className="text-white/40 text-xs sm:text-sm mt-1">{localSubtitle}</p>
           </div>
 
           {/* ── 1. CONTINUE LISTENING ── */}
           {quickPicks.length > 0 && (
-            <div className="mb-10">
+            <div className="mb-7 md:mb-10">
               <SectionHeader
                 title="Continue Listening"
                 subtitle="Jump back in"
@@ -1111,7 +1093,7 @@ export const HomePage = () => {
 
           {/* ── 4. DISCOVERY & REGIONAL CHARTBUSTERS ── */}
           {guestSections.length > 0 && (
-            <div className="space-y-10 mb-10">
+            <div className="space-y-6 md:space-y-10 mb-8 md:mb-10 cv-auto">
               {guestSections.map((sec: any) => (
                 <HSectionInline
                   key={sec.title}
@@ -1128,37 +1110,38 @@ export const HomePage = () => {
           )}
 
           {/* ── 5. ARTIST PLAYLISTS & ESSENTIALS ── */}
-          <div className="mb-10">
+          <div className="mb-8 md:mb-10 cv-auto">
             <SectionHeader
               title="Artist Playlists & Essentials"
               subtitle="Curated collections from iconic composers and singers"
             />
-            <div className="flex overflow-x-auto hide-scrollbar gap-3.5 pb-2 -mx-4 px-4">
+            <div className="flex overflow-x-auto hide-scrollbar overscroll-x-contain gap-3 pb-2 -mx-4 px-4">
               {ARTIST_PLAYLISTS.map((pl) => (
                 <div
                   key={pl.name}
                   onClick={() => navigate(`/search?q=${encodeURIComponent(pl.query)}`)}
-                  className={`flex-shrink-0 w-44 p-3.5 rounded-2xl bg-gradient-to-br ${pl.color} border hover:scale-[1.03] transition-all cursor-pointer group flex flex-col justify-between`}
+                  className={`flex-shrink-0 w-40 sm:w-44 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-br ${pl.color} border md:hover:scale-[1.03] transition-transform cursor-pointer group flex flex-col justify-between`}
                 >
                   <div className="flex items-center gap-3 mb-3">
-                    <div className="w-12 h-12 rounded-full overflow-hidden border border-white/20 shadow-md flex-shrink-0 bg-white/10">
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border border-white/20 shadow-md flex-shrink-0 bg-white/10">
                       <img
                         src={pl.image}
                         alt={pl.name}
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                        className="w-full h-full object-cover md:group-hover:scale-110 transition-transform"
                         onError={onImgErr}
                         loading="lazy"
+                        decoding="async"
                       />
                     </div>
-                    <div className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center ml-auto text-white group-hover:bg-sp-green group-hover:text-black transition-colors shadow-sm">
+                    <div className="w-8 h-8 rounded-full bg-black/50 flex items-center justify-center ml-auto text-white group-hover:bg-sp-green group-hover:text-black transition-colors shadow-sm">
                       <Play size={13} className="ml-0.5 fill-current" />
                     </div>
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
+                    <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
                       {pl.name}
                     </h4>
-                    <p className="text-[11px] text-white/60 truncate mt-0.5">
+                    <p className="text-[10px] sm:text-[11px] text-white/60 truncate mt-0.5">
                       {pl.sub}
                     </p>
                   </div>
@@ -1168,12 +1151,12 @@ export const HomePage = () => {
           </div>
 
           {/* ── 6. TOP ARTISTS THIS WEEK ── */}
-          <div className="mb-10">
+          <div className="mb-8 md:mb-10 cv-auto">
             <SectionHeader
               title="Top Artists This Week"
               subtitle="Global chart-topping performers"
             />
-            <div className="flex overflow-x-auto hide-scrollbar gap-4 pb-2 -mx-4 px-4">
+            <div className="flex overflow-x-auto hide-scrollbar overscroll-x-contain gap-3 sm:gap-4 pb-2 -mx-4 px-4">
               {TOP_ARTISTS.map((artist) => (
                 <div
                   key={artist.name}
@@ -1182,15 +1165,16 @@ export const HomePage = () => {
                       ? navigate(`/artist/${artist.id}`)
                       : navigate(`/search?q=${encodeURIComponent(artist.name)}`)
                   }
-                  className="flex-shrink-0 w-32 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-transparent hover:border-white/[0.06] transition-all cursor-pointer text-center group"
+                  className="flex-shrink-0 w-28 sm:w-32 p-2.5 sm:p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-transparent hover:border-white/[0.06] transition-colors cursor-pointer text-center group"
                 >
-                  <div className="w-24 h-24 mx-auto rounded-full overflow-hidden mb-2.5 shadow-lg group-hover:scale-105 transition-transform border border-white/10 bg-white/10">
+                  <div className="w-20 h-20 sm:w-24 sm:h-24 mx-auto rounded-full overflow-hidden mb-2 sm:mb-2.5 shadow-lg md:group-hover:scale-105 transition-transform border border-white/10 bg-white/10">
                     <img
                       src={artist.image}
                       alt={artist.name}
                       className="w-full h-full object-cover"
                       onError={onImgErr}
                       loading="lazy"
+                      decoding="async"
                     />
                   </div>
                   <p className="text-xs font-bold text-white truncate group-hover:text-sp-green transition-colors">
@@ -1205,28 +1189,28 @@ export const HomePage = () => {
           </div>
 
           {/* ── 6. EDITORIAL & STAFF PICKS ── */}
-          <div className="mb-10">
+          <div className="mb-8 md:mb-10 cv-auto">
             <SectionHeader
               title="Editorial & Staff Picks"
               subtitle="Hand-curated mood and activity playlists"
             />
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
               {EDITORIAL_PICKS.map((pick) => {
                 const IconComponent = pick.icon;
                 return (
                   <div
                     key={pick.title}
                     onClick={() => handleVibeClick(pick.query)}
-                    className={`p-4 rounded-2xl bg-gradient-to-b ${pick.gradient} border border-white/[0.06] hover:border-white/20 transition-all cursor-pointer group flex flex-col justify-between h-36`}
+                    className={`p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b ${pick.gradient} border border-white/[0.06] hover:border-white/20 transition-colors cursor-pointer group flex flex-col justify-between h-32 sm:h-36`}
                   >
-                    <div className="w-9 h-9 rounded-xl bg-black/40 backdrop-blur-md flex items-center justify-center text-white group-hover:scale-110 transition-transform">
-                      <IconComponent size={18} />
+                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-black/50 flex items-center justify-center text-white md:group-hover:scale-110 transition-transform">
+                      <IconComponent size={17} />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-white group-hover:text-sp-green transition-colors">
+                      <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-sp-green transition-colors">
                         {pick.title}
                       </h4>
-                      <p className="text-[11px] text-white/50 truncate mt-0.5">
+                      <p className="text-[10px] sm:text-[11px] text-white/50 truncate mt-0.5">
                         {pick.desc}
                       </p>
                     </div>
@@ -1237,33 +1221,33 @@ export const HomePage = () => {
           </div>
 
           {/* ── 7. EXPERIENCE HEARTOONE FEATURES ── */}
-          <div className="mb-10">
+          <div className="mb-8 md:mb-10 cv-auto">
             <SectionHeader
               title="Experience HeartTone Features"
               subtitle="Everything available to explore"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               {FEATURE_SHOWCASE.map((feat) => {
                 const IconComponent = feat.icon;
                 return (
                   <div
                     key={feat.title}
                     onClick={() => handleFeatureClick(feat)}
-                    className={`p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r ${feat.gradient} border backdrop-blur-md cursor-pointer group hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-3`}
+                    className={`p-3 sm:p-4 rounded-2xl bg-gradient-to-r ${feat.gradient} border cursor-pointer group md:hover:-translate-y-0.5 transition-transform duration-200 flex flex-col justify-between gap-2.5 sm:gap-3`}
                   >
                     <div className="flex items-center justify-between">
-                      <div className="w-8 h-8 rounded-xl bg-black/40 flex items-center justify-center text-white border border-white/10 group-hover:scale-110 transition-transform">
-                        <IconComponent size={16} />
+                      <div className="w-8 h-8 rounded-xl bg-black/50 flex items-center justify-center text-white border border-white/10 md:group-hover:scale-110 transition-transform">
+                        <IconComponent size={15} />
                       </div>
-                      <span className="px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[10px] font-bold border border-white/10">
+                      <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[9px] sm:text-[10px] font-bold border border-white/10">
                         {feat.badge}
                       </span>
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-white group-hover:text-sp-green transition-colors">
+                      <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
                         {feat.title}
                       </h4>
-                      <p className="text-[11px] text-white/50 mt-0.5 line-clamp-2 leading-relaxed">
+                      <p className="text-[10px] sm:text-[11px] text-white/50 mt-0.5 line-clamp-2 leading-relaxed">
                         {feat.desc}
                       </p>
                     </div>
@@ -1277,60 +1261,60 @@ export const HomePage = () => {
         /* ═════════════════════════════════════════════════════════════════
            NON-LOGGED-IN GLOBAL GUEST DASHBOARD (Rich Unauthenticated Hub)
            ═════════════════════════════════════════════════════════════════ */
-        <div className="space-y-12">
-
-
+        <div className="space-y-8 md:space-y-12">
 
           {/* ── DISCOVERY ROWS (NEW RELEASES & GLOBAL SECTIONS) ── */}
           {guestSections.length > 0 && (
-            <div className="space-y-10">
-              {guestSections.map((sec: any) => (
-                <HSectionInline
-                  key={sec.title}
-                  title={sec.title}
-                  subtitle="Popular music loved around the globe"
-                  songs={sec.songs}
-                  currentSong={currentSong}
-                  isPlaying={isPlaying}
-                  onPlay={(song) => handleHomeSongClick(song, sec.songs)}
-                  cardSize="md"
-                />
+            <div className="space-y-6 md:space-y-10">
+              {guestSections.map((sec: any, idx: number) => (
+                <div key={sec.title} className={idx >= 2 ? "cv-auto" : undefined}>
+                  <HSectionInline
+                    title={sec.title}
+                    subtitle="Popular music loved around the globe"
+                    songs={sec.songs}
+                    currentSong={currentSong}
+                    isPlaying={isPlaying}
+                    onPlay={(song) => handleHomeSongClick(song, sec.songs)}
+                    cardSize="md"
+                  />
+                </div>
               ))}
             </div>
           )}
 
           {/* ── ARTIST PLAYLISTS & ESSENTIALS ── */}
-          <div>
+          <div className="cv-auto">
             <SectionHeader
               title="Artist Playlists & Essentials"
               subtitle="Curated collections from iconic composers and singers"
             />
-            <div className="flex overflow-x-auto hide-scrollbar gap-3.5 pb-2 -mx-4 px-4">
+            <div className="flex overflow-x-auto hide-scrollbar overscroll-x-contain gap-3 pb-2 -mx-4 px-4">
               {ARTIST_PLAYLISTS.map((pl) => (
                 <div
                   key={pl.name}
                   onClick={() => navigate(`/search?q=${encodeURIComponent(pl.query)}`)}
-                  className={`flex-shrink-0 w-44 p-3.5 rounded-2xl bg-gradient-to-br ${pl.color} border hover:scale-[1.03] transition-all cursor-pointer group flex flex-col justify-between`}
+                  className={`flex-shrink-0 w-40 sm:w-44 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-br ${pl.color} border md:hover:scale-[1.03] transition-transform cursor-pointer group flex flex-col justify-between`}
                 >
                   <div className="flex items-center gap-3 mb-3">
-                    <div className="w-12 h-12 rounded-full overflow-hidden border border-white/20 shadow-md flex-shrink-0 bg-white/10">
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border border-white/20 shadow-md flex-shrink-0 bg-white/10">
                       <img
                         src={pl.image}
                         alt={pl.name}
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                        className="w-full h-full object-cover md:group-hover:scale-110 transition-transform"
                         onError={onImgErr}
                         loading="lazy"
+                        decoding="async"
                       />
                     </div>
-                    <div className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center ml-auto text-white group-hover:bg-sp-green group-hover:text-black transition-colors shadow-sm">
+                    <div className="w-8 h-8 rounded-full bg-black/50 flex items-center justify-center ml-auto text-white group-hover:bg-sp-green group-hover:text-black transition-colors shadow-sm">
                       <Play size={13} className="ml-0.5 fill-current" />
                     </div>
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
+                    <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
                       {pl.name}
                     </h4>
-                    <p className="text-[11px] text-white/60 truncate mt-0.5">
+                    <p className="text-[10px] sm:text-[11px] text-white/60 truncate mt-0.5">
                       {pl.sub}
                     </p>
                   </div>
@@ -1340,12 +1324,12 @@ export const HomePage = () => {
           </div>
 
           {/* ── TOP ARTISTS THIS WEEK ── */}
-          <div>
+          <div className="cv-auto">
             <SectionHeader
               title="Top Artists This Week"
               subtitle="Global chart-topping performers"
             />
-            <div className="flex overflow-x-auto hide-scrollbar gap-4 pb-2 -mx-4 px-4">
+            <div className="flex overflow-x-auto hide-scrollbar overscroll-x-contain gap-3 sm:gap-4 pb-2 -mx-4 px-4">
               {TOP_ARTISTS.map((artist) => (
                 <div
                   key={artist.name}
@@ -1354,15 +1338,16 @@ export const HomePage = () => {
                       ? navigate(`/artist/${artist.id}`)
                       : navigate(`/search?q=${encodeURIComponent(artist.name)}`)
                   }
-                  className="flex-shrink-0 w-32 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-transparent hover:border-white/[0.06] transition-all cursor-pointer text-center group"
+                  className="flex-shrink-0 w-28 sm:w-32 p-2.5 sm:p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-transparent hover:border-white/[0.06] transition-colors cursor-pointer text-center group"
                 >
-                  <div className="w-24 h-24 mx-auto rounded-full overflow-hidden mb-2.5 shadow-lg group-hover:scale-105 transition-transform border border-white/10 bg-white/10">
+                  <div className="w-20 h-20 sm:w-24 sm:h-24 mx-auto rounded-full overflow-hidden mb-2 sm:mb-2.5 shadow-lg md:group-hover:scale-105 transition-transform border border-white/10 bg-white/10">
                     <img
                       src={artist.image}
                       alt={artist.name}
                       className="w-full h-full object-cover"
                       onError={onImgErr}
                       loading="lazy"
+                      decoding="async"
                     />
                   </div>
                   <p className="text-xs font-bold text-white truncate group-hover:text-sp-green transition-colors">
@@ -1377,28 +1362,28 @@ export const HomePage = () => {
           </div>
 
           {/* ── EDITORIAL & STAFF PICKS ── */}
-          <div>
+          <div className="cv-auto">
             <SectionHeader
               title="Editorial & Staff Picks"
               subtitle="Hand-curated mood and activity playlists"
             />
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
               {EDITORIAL_PICKS.map((pick) => {
                 const IconComponent = pick.icon;
                 return (
                   <div
                     key={pick.title}
                     onClick={() => handleVibeClick(pick.query)}
-                    className={`p-4 rounded-2xl bg-gradient-to-b ${pick.gradient} border border-white/[0.06] hover:border-white/20 transition-all cursor-pointer group flex flex-col justify-between h-36`}
+                    className={`p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b ${pick.gradient} border border-white/[0.06] hover:border-white/20 transition-colors cursor-pointer group flex flex-col justify-between h-32 sm:h-36`}
                   >
-                    <div className="w-9 h-9 rounded-xl bg-black/40 backdrop-blur-md flex items-center justify-center text-white group-hover:scale-110 transition-transform">
-                      <IconComponent size={18} />
+                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-black/50 flex items-center justify-center text-white md:group-hover:scale-110 transition-transform">
+                      <IconComponent size={17} />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-white group-hover:text-sp-green transition-colors">
+                      <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-sp-green transition-colors">
                         {pick.title}
                       </h4>
-                      <p className="text-[11px] text-white/50 truncate mt-0.5">
+                      <p className="text-[10px] sm:text-[11px] text-white/50 truncate mt-0.5">
                         {pick.desc}
                       </p>
                     </div>
@@ -1409,39 +1394,39 @@ export const HomePage = () => {
           </div>
 
           {/* ── FEATURE SHOWCASE CARDS (COMPACT & CLEAN) ── */}
-          <div>
+          <div className="cv-auto">
             <SectionHeader
               title="Experience HeartTone Features"
               subtitle="Everything available to explore"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               {FEATURE_SHOWCASE.map((feat) => {
                 const IconComponent = feat.icon;
                 return (
                   <div
                     key={feat.title}
                     onClick={() => handleFeatureClick(feat)}
-                    className={`p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r ${feat.gradient} border backdrop-blur-md cursor-pointer group hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-3`}
+                    className={`p-3 sm:p-4 rounded-2xl bg-gradient-to-r ${feat.gradient} border cursor-pointer group md:hover:-translate-y-0.5 transition-transform duration-200 flex flex-col justify-between gap-2.5 sm:gap-3`}
                   >
                     <div className="flex items-center justify-between">
-                      <div className="w-8 h-8 rounded-xl bg-black/40 flex items-center justify-center text-white border border-white/10 group-hover:scale-110 transition-transform">
-                        <IconComponent size={16} />
+                      <div className="w-8 h-8 rounded-xl bg-black/50 flex items-center justify-center text-white border border-white/10 md:group-hover:scale-110 transition-transform">
+                        <IconComponent size={15} />
                       </div>
-                      <span className="px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[10px] font-bold border border-white/10">
+                      <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[9px] sm:text-[10px] font-bold border border-white/10">
                         {feat.badge}
                       </span>
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
+                      <h3 className="text-xs sm:text-sm font-bold text-white group-hover:text-sp-green transition-colors truncate">
                         {feat.title}
                       </h3>
-                      <p className="text-[11px] text-white/50 mt-0.5 line-clamp-2 leading-relaxed">
+                      <p className="text-[10px] sm:text-[11px] text-white/50 mt-0.5 line-clamp-2 leading-relaxed">
                         {feat.desc}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-sp-green pt-0.5">
+                    <div className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-sp-green pt-0.5">
                       <span>{feat.actionText}</span>
-                      <ArrowRight size={13} className="group-hover:translate-x-1 transition-transform" />
+                      <ArrowRight size={12} className="group-hover:translate-x-1 transition-transform" />
                     </div>
                   </div>
                 );

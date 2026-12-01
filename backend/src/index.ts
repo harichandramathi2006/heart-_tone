@@ -28,6 +28,7 @@ import dailyMixRoutes from "./routes/dailyMix.js";
 import losslessRoutes from "./routes/lossless.js";
 import { rateLimiter } from "./middleware/rateLimiter.js";
 import { enhancedSearch } from "./services/searchEnhancer.js";
+import { buildDashboard } from "./services/dashboardEngine.js";
 
 // Logger
 export const logger = winston.createLogger({
@@ -222,7 +223,10 @@ async function start() {
       "devotional songs",
     ];
     setTimeout(async () => {
-      logger.info("[CacheWarm] Starting background search cache warm-up…");
+      logger.info("[CacheWarm] Starting background dashboard & search cache warm-up…");
+      try {
+        await buildDashboard("guest", "there");
+      } catch {}
       for (const q of WARM_QUERIES) {
         try {
           await enhancedSearch(q, "all", 20);

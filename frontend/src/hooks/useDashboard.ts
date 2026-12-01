@@ -6,15 +6,33 @@ import { normalizeSongs } from "../utils/normalizeSong";
 import { getRecentlyPlayedFromStorage } from "../utils/recentHistory";
 import { filterByPreferredLanguages } from "../utils/languageFilter";
 
-const CACHE_TTL = 30_000; // 30 seconds
-const REFETCH_COOLDOWN = 15_000; // 15 seconds
+const CACHE_TTL = 60_000; // 60 seconds fresh window
+const SWR_MAX_AGE = 12 * 60 * 60 * 1000; // 12 hours stale-while-revalidate display window
+const REFETCH_COOLDOWN = 45_000; // 45 seconds focus cooldown
+
+function readSwrDashboard(swrKey: string): any | null {
+  try {
+    const raw = localStorage.getItem(swrKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.generatedAt && Date.now() - parsed.generatedAt < SWR_MAX_AGE) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
 
 export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
   const { user, isLoading: authLoading } = useAuth();
   const { data: mixSet, isLoading: mixesLoading } = useMixes();
 
-  const [dashboard, setDashboard] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const userId = user?._id;
+  const langsKey = (user?.preferences?.languages || []).sort().join(",");
+  const cacheKey = `ss_dashboard_${userId || "guest"}_${langsKey || "default"}`;
+  const swrKey = `ss_dash_swr_${userId || "guest"}_${langsKey || "default"}`;
+
+  const [dashboard, setDashboard] = useState<any>(() => readSwrDashboard(swrKey));
+  const [loading, setLoading] = useState<boolean>(() => !readSwrDashboard(swrKey));
   const [error, setError] = useState(false);
 
   const [localRecents, setLocalRecents] = useState<any[]>(() =>
@@ -25,17 +43,22 @@ export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
   const fetchingRef = useRef(false);
   const lastFetchedAt = useRef(0);
 
-  const userId = user?._id;
-  const langsKey = (user?.preferences?.languages || []).sort().join(",");
-  const cacheKey = `ss_dashboard_${userId || "guest"}_${langsKey || "default"}`;
+  // Synchronously hydrate when user/cacheKey changes so switching auth/langs never flashes empty
+  useEffect(() => {
+    const cached = readSwrDashboard(swrKey);
+    if (cached) {
+      setDashboard(cached);
+      setLoading(false);
+    }
+  }, [swrKey]);
 
-  const fetchDashboard = useCallback(async () => {
+  const fetchDashboard = useCallback(async (forceRefresh = false) => {
     if (fetchingRef.current) return;
     fetchingRef.current = true;
     try {
-      // Check session cache for guest users only (auth users get fresh recs on every refresh)
-      try {
-        if (!userId) {
+      // Check session cache first for instant intra-session navigation
+      if (!forceRefresh) {
+        try {
           const cached = sessionStorage.getItem(cacheKey);
           if (cached) {
             const parsed = JSON.parse(cached);
@@ -45,15 +68,25 @@ export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
               return;
             }
           }
-        }
-      } catch {}
+        } catch {}
+      }
+
+      // Immediately show stale localStorage snapshot while fresh data fetches in background
+      const stale = readSwrDashboard(swrKey);
+      if (stale) {
+        setDashboard(stale);
+        setLoading(false);
+      }
 
       try {
         const data = userId ? await getDashboard() : await getGuestDashboard();
         setDashboard(data);
         setError(false);
         lastFetchedAt.current = Date.now();
-        sessionStorage.setItem(cacheKey, JSON.stringify(data));
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify(data));
+          localStorage.setItem(swrKey, JSON.stringify(data));
+        } catch {}
       } catch (err) {
         console.error("Dashboard load error:", err);
         if (userId) {
@@ -64,22 +97,22 @@ export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
             return;
           } catch {}
         }
-        setError(true);
+        if (!stale) setError(true);
       } finally {
         setLoading(false);
       }
     } finally {
       fetchingRef.current = false;
     }
-  }, [userId, cacheKey]);
+  }, [userId, cacheKey, swrKey]);
 
   useEffect(() => {
     const handleRecentsUpdated = () => {
       setLocalRecents(getRecentlyPlayedFromStorage());
-      try { sessionStorage.clear(); } catch {}
+      try { sessionStorage.removeItem(cacheKey); } catch {}
       if (userId) {
         fetched.current = false;
-        fetchDashboard();
+        fetchDashboard(true);
       }
     };
     window.addEventListener("soulsync:recently_played_updated", handleRecentsUpdated);
@@ -88,22 +121,20 @@ export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
       window.removeEventListener("soulsync:recently_played_updated", handleRecentsUpdated);
       window.removeEventListener("soulsync:taste_updated", handleRecentsUpdated);
     };
-  }, [userId, fetchDashboard]);
+  }, [userId, cacheKey, fetchDashboard]);
 
   useEffect(() => {
     fetched.current = false;
   }, [userId, langsKey]);
 
   useEffect(() => {
-    // If a web token is stored, wait for auth check to finish to avoid double fetches.
-    // If no token exists, we fetch the guest dashboard immediately.
     const hasWebToken = typeof window !== "undefined" && !!localStorage.getItem("auth_token_web");
-    if (authLoading && hasWebToken) return;
+    if (authLoading && hasWebToken && !userId) return;
 
     if (fetched.current) return;
     fetched.current = true;
     fetchDashboard();
-  }, [fetchDashboard, authLoading]);
+  }, [fetchDashboard, authLoading, userId]);
 
   // Tab focus re-fetch
   useEffect(() => {
@@ -358,6 +389,8 @@ export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
     return list.slice(0, 24);
   })();
 
+  const refetch = useCallback(() => fetchDashboard(true), [fetchDashboard]);
+
   return {
     loading,
     authLoading,
@@ -383,6 +416,6 @@ export function useDashboard(onPlay: (song: any, queue?: any[]) => void) {
     handleHomeSongClick,
     mixSet,
     user,
-    refetch: fetchDashboard,
+    refetch,
   };
 }

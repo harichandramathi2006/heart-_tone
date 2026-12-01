@@ -80,30 +80,139 @@ function getGreeting(name: string): {
   return { greeting, subtitle };
 }
 
+// ─── IN-MEMORY + REDIS FAST CACHES ───────────────────────────────────────────
+const SHARED_CHARTS_KEY = "dashboard:charts:v2";
+const SHARED_CHARTS_TTL_MS = 30 * 60 * 1000;
+const AUTH_DASH_TTL_MS = 90 * 1000; // 90s for logged-in personalized home
+
+type ChartsCacheEntry = { data: { title: string; songs: Song[] }[]; cachedAt: number };
+let sharedChartsMem: ChartsCacheEntry | null = null;
+let sharedChartsInFlight: Promise<{ title: string; songs: Song[] }[]> | null = null;
+
+const dashboardMemCache = new Map<string, { data: DashboardResponse; cachedAt: number }>();
+
+export function invalidateDashboardMemoryCache(userId: string): void {
+  dashboardMemCache.delete(`dashboard:${userId}`);
+}
+
+async function getSharedCharts(): Promise<{ title: string; songs: Song[] }[]> {
+  if (sharedChartsMem && Date.now() - sharedChartsMem.cachedAt < SHARED_CHARTS_TTL_MS) {
+    return sharedChartsMem.data;
+  }
+
+  // Try Redis before hitting JioSaavn
+  try {
+    const raw = await redisGet(SHARED_CHARTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ChartsCacheEntry;
+      if (parsed?.data?.length && Date.now() - parsed.cachedAt < SHARED_CHARTS_TTL_MS) {
+        sharedChartsMem = parsed;
+        return parsed.data;
+      }
+    }
+  } catch {}
+
+  if (sharedChartsInFlight) return sharedChartsInFlight;
+
+  sharedChartsInFlight = (async () => {
+    try {
+      const [
+        rawGlobal,
+        english,
+        tamil,
+        hindi,
+        telugu,
+        punjabi,
+        rawLofi,
+        rawWorkout,
+        rawDeva,
+        rawAnirudh,
+        rawARRahman,
+        rawYuvan,
+      ] = await Promise.all([
+        getIndustryNewReleases(["english", "pop", "french", "spanish", "latin"], 20),
+        getIndustryNewReleases(["english"], 16),
+        getIndustryNewReleases(["tamil"], 16),
+        getIndustryNewReleases(["hindi"], 16),
+        getIndustryNewReleases(["telugu"], 16),
+        getIndustryNewReleases(["punjabi"], 16),
+        searchSongs("chill lofi songs", 16).catch(() => []),
+        searchSongs("gym workout songs", 16).catch(() => []),
+        searchSongs("Deva Tamil hits", 16).catch(() => []),
+        searchSongs("Anirudh Ravichander hits", 16).catch(() => []),
+        searchSongs("A.R. Rahman Tamil hits", 16).catch(() => []),
+        searchSongs("Yuvan Shankar Raja hits", 16).catch(() => []),
+      ]);
+
+      const pureGlobal = rawGlobal.filter((s) => !isIndianSong(s));
+      const lofiSongs = normalizeSongsToCanonical(rawLofi).slice(0, 15);
+      const workoutSongs = normalizeSongsToCanonical(rawWorkout).slice(0, 15);
+      const devaSongs = normalizeSongsToCanonical(rawDeva).slice(0, 15);
+      const anirudhSongs = normalizeSongsToCanonical(rawAnirudh).slice(0, 15);
+      const rahmanSongs = normalizeSongsToCanonical(rawARRahman).slice(0, 15);
+      const yuvanSongs = normalizeSongsToCanonical(rawYuvan).slice(0, 15);
+
+      const sections = [
+        {
+          title: "Global New Releases",
+          songs: (pureGlobal.length > 0 ? pureGlobal : english.filter((s) => !isIndianSong(s))).slice(0, 15),
+        },
+        { title: "Tamil Chartbusters", songs: tamil.slice(0, 15) },
+        { title: "Best of Deva - Gaana King Hits", songs: devaSongs },
+        { title: "Anirudh Musical Vibes", songs: anirudhSongs },
+        { title: "A.R. Rahman Classics", songs: rahmanSongs },
+        { title: "Yuvan Shankar Raja Hits", songs: yuvanSongs },
+        { title: "Hindi Hits & Releases", songs: hindi.slice(0, 15) },
+        { title: "Telugu Top Hits", songs: telugu.slice(0, 15) },
+        { title: "Punjabi Hits & Bangers", songs: punjabi.slice(0, 15) },
+        { title: "Trending English Hits", songs: english.slice(0, 15) },
+        { title: "Late Night Lo-Fi & Chill", songs: lofiSongs },
+        { title: "High-Energy Workout Mix", songs: workoutSongs },
+      ].filter((sec) => sec.songs && sec.songs.length > 0);
+
+      const entry: ChartsCacheEntry = { data: sections, cachedAt: Date.now() };
+      sharedChartsMem = entry;
+      await redisSet(SHARED_CHARTS_KEY, JSON.stringify(entry), 1800).catch(() => {});
+      return sections;
+    } finally {
+      sharedChartsInFlight = null;
+    }
+  })();
+
+  return sharedChartsInFlight;
+}
+
 // ─── MAIN DASHBOARD BUILDER ─────────────────────────────────────────────────
 export async function buildDashboard(
   userId: string,
   userName: string,
 ): Promise<DashboardResponse> {
   const isGuest = userId === "guest";
-
-  // Check cache (skip in development for fresh Made For You on every reload)
   const cacheKey = `dashboard:${userId}`;
-  const isDev = process.env.NODE_ENV !== "production";
-  if (!isDev) {
-    const cached = await redisGet(cacheKey);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        const ttl = isGuest ? 30 * 60 * 1000 : 2 * 60 * 1000;
-        if (Date.now() - parsed.generatedAt < ttl) {
-          return parsed;
-        }
-      } catch {
-        /* ignore */
+  const memTtl = isGuest ? SHARED_CHARTS_TTL_MS : AUTH_DASH_TTL_MS;
+
+  // 1. Check ultra-fast in-memory cache first
+  const memHit = dashboardMemCache.get(cacheKey);
+  if (memHit && Date.now() - memHit.cachedAt < memTtl) {
+    return memHit.data;
+  }
+
+  // 2. Check Redis cache
+  const cached = await redisGet(cacheKey);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached) as DashboardResponse;
+      if (Date.now() - parsed.generatedAt < memTtl) {
+        dashboardMemCache.set(cacheKey, { data: parsed, cachedAt: Date.now() });
+        return parsed;
       }
+    } catch {
+      /* ignore */
     }
   }
+
+  // Start shared charts fetch immediately in parallel with user DB queries
+  const sharedChartsPromise = getSharedCharts().catch(() => []);
 
   // Run independent database queries in parallel
   let userDoc: any = null;
@@ -123,9 +232,9 @@ export async function buildDashboard(
       const [userRes, mixRes, recentRes, tasteRes, playlistsRes] = await Promise.all([
         User.findById(userId).select("name preferences likedSongs").lean(),
         UserMixSet.findOne({ userId: userObjId, weekOf: startOfWeek }).lean(),
-        ListeningHistory.find({ userId: userObjId }).sort({ playedAt: -1 }).limit(50).lean(),
+        ListeningHistory.find({ userId: userObjId }).sort({ playedAt: -1 }).limit(30).lean(),
         getTasteProfile(userId),
-        Playlist.find({ userId }).lean(),
+        Playlist.find({ userId }).select("name description songs coverImage").lean(),
       ]);
 
       userDoc = userRes;
@@ -198,102 +307,7 @@ export async function buildDashboard(
   }
 
   try {
-    if (isGuest) {
-      // Aggregate top global songs across all users from ListeningHistory
-      let trendingWorldwide: Song[] = [];
-      try {
-        const topHistory = await ListeningHistory.aggregate([
-          {
-            $group: {
-              _id: "$songId",
-              playCount: { $sum: 1 },
-              title: { $first: "$title" },
-              artist: { $first: "$artist" },
-              albumArt: { $first: "$albumArt" },
-              duration: { $first: "$duration" },
-              language: { $first: "$language" },
-            },
-          },
-          { $sort: { playCount: -1 } },
-          { $limit: 20 },
-        ]);
-
-        if (topHistory.length > 0) {
-          trendingWorldwide = topHistory.map((h: any) => ({
-            id: h._id,
-            name: h.title,
-            primaryArtists: h.artist || "Unknown Artist",
-            image: h.albumArt || "",
-            album: "",
-            albumId: "",
-            duration: h.duration || 0,
-            language: h.language || "",
-            year: "",
-            streamUrl: null,
-            downloadUrl: [],
-            playCount: h.playCount,
-            url: "",
-          }));
-        }
-      } catch (e) {
-        console.error("[Dashboard] Guest aggregate error:", e);
-      }
-    }
-
-    const [
-      rawGlobal,
-      english,
-      tamil,
-      hindi,
-      telugu,
-      punjabi,
-      rawLofi,
-      rawWorkout,
-      rawDeva,
-      rawAnirudh,
-      rawARRahman,
-      rawYuvan,
-    ] = await Promise.all([
-      getIndustryNewReleases(["english", "pop", "french", "spanish", "latin"], 35),
-      getIndustryNewReleases(["english"], 25),
-      getIndustryNewReleases(["tamil"], 25),
-      getIndustryNewReleases(["hindi"], 25),
-      getIndustryNewReleases(["telugu"], 25),
-      getIndustryNewReleases(["punjabi"], 25),
-      searchSongs("chill lofi songs", 25).catch(() => []),
-      searchSongs("gym workout songs", 25).catch(() => []),
-      searchSongs("Deva Tamil hits", 25).catch(() => []),
-      searchSongs("Anirudh Ravichander hits", 25).catch(() => []),
-      searchSongs("A.R. Rahman Tamil hits", 25).catch(() => []),
-      searchSongs("Yuvan Shankar Raja hits", 25).catch(() => []),
-    ]);
-
-    const pureGlobal = rawGlobal.filter((s) => !isIndianSong(s));
-    const lofiSongs = normalizeSongsToCanonical(rawLofi);
-    const workoutSongs = normalizeSongsToCanonical(rawWorkout);
-    const devaSongs = normalizeSongsToCanonical(rawDeva);
-    const anirudhSongs = normalizeSongsToCanonical(rawAnirudh);
-    const rahmanSongs = normalizeSongsToCanonical(rawARRahman);
-    const yuvanSongs = normalizeSongsToCanonical(rawYuvan);
-
-    guestNewReleases = [
-      {
-        title: "Global New Releases",
-        songs: pureGlobal.length > 0 ? pureGlobal : english.filter((s) => !isIndianSong(s)),
-      },
-      { title: "Tamil Chartbusters", songs: tamil },
-      { title: "Best of Deva - Gaana King Hits", songs: devaSongs },
-      { title: "Anirudh Musical Vibes", songs: anirudhSongs },
-      { title: "A.R. Rahman Classics", songs: rahmanSongs },
-      { title: "Yuvan Shankar Raja Hits", songs: yuvanSongs },
-      { title: "Hindi Hits & Releases", songs: hindi },
-      { title: "Telugu Top Hits", songs: telugu },
-      { title: "Punjabi Hits & Bangers", songs: punjabi },
-      { title: "Trending English Hits", songs: english },
-      { title: "Late Night Lo-Fi & Chill", songs: lofiSongs },
-      { title: "High-Energy Workout Mix", songs: workoutSongs },
-    ].filter((sec) => sec.songs && sec.songs.length > 0);
-
+    guestNewReleases = await sharedChartsPromise;
     newReleasesTitle = `New ${langs.map((l) => l.charAt(0).toUpperCase() + l.slice(1)).join(" & ")} Releases`;
   } catch (err) {
     console.error("[Dashboard] New Releases setup error:", err);
@@ -409,10 +423,10 @@ export async function buildDashboard(
     generatedAt: Date.now(),
   };
 
-  // Cache response for guests only (30 min); auth user requests generate fresh personalized recs on every refresh
-  if (!isDev && isGuest) {
-    await redisSet(cacheKey, JSON.stringify(response), 1800).catch(() => {});
-  }
+  // Cache both guest and authenticated dashboards in memory & Redis
+  dashboardMemCache.set(cacheKey, { data: response, cachedAt: Date.now() });
+  const redisTtl = isGuest ? 1800 : 120;
+  await redisSet(cacheKey, JSON.stringify(response), redisTtl).catch(() => {});
 
   return response;
 }
