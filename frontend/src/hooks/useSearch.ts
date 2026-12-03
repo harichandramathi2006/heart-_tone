@@ -1,10 +1,17 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import axios from "axios";
 import { useDebounce } from "use-debounce";
+import { isNative } from "../utils/platform";
 
-// In production, use VITE_BACKEND_URL (absolute) so requests reach the backend.
-// Locally, fall back to "" so Vite's dev proxy handles /api → localhost:4000.
-const API = (import.meta.env.VITE_BACKEND_URL || "").replace(/\/$/, "");
+// In production / native APK, use VITE_BACKEND_URL or fall back to LIVE_URL.
+// Locally on web dev, fall back to "" so Vite's dev proxy handles /api -> localhost:4000.
+const LIVE_URL = "https://heart-tone-l4h3.onrender.com";
+const rawBackend = import.meta.env.VITE_BACKEND_URL || "";
+const API = (
+  isNative() && (!rawBackend || rawBackend.includes("localhost"))
+    ? LIVE_URL
+    : rawBackend
+).replace(/\/$/, "");
 
 export interface SmartSearchResult {
   songs: any[];
@@ -139,8 +146,28 @@ export function clearAllRecentSearches() {
   } catch {}
 }
 
-// ── Client-side in-memory search cache for instant repeat results ────────────
+// ── Client-side in-memory + sessionStorage search cache ─────────────────────
 const clientSearchCache = new Map<string, SmartSearchResult>();
+
+function getCachedSearch(key: string): SmartSearchResult | null {
+  if (clientSearchCache.has(key)) return clientSearchCache.get(key)!;
+  try {
+    const raw = sessionStorage.getItem(`ss_srch_${key}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as SmartSearchResult;
+      clientSearchCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function setCachedSearch(key: string, data: SmartSearchResult) {
+  clientSearchCache.set(key, data);
+  try {
+    sessionStorage.setItem(`ss_srch_${key}`, JSON.stringify(data));
+  } catch {}
+}
 
 export function useSearch(options?: { lang?: string; userLangs?: string[] }) {
   const [query, setQuery] = useState("");
@@ -259,19 +286,19 @@ export function useSearch(options?: { lang?: string; userLangs?: string[] }) {
     const cacheKey = `${term}:${selectedLang || ""}:${(userLanguages || []).join(",")}`;
 
     // Instant local cache hit: display immediately without flicker or network request
-    if (clientSearchCache.has(cacheKey)) {
-      const cached = clientSearchCache.get(cacheKey)!;
+    const cached = getCachedSearch(cacheKey);
+    if (cached) {
       setResult(cached);
       const hasResults =
         cached.songs.length > 0 ||
         cached.albums.length > 0 ||
-        cached.artists.length > 0;
+        cached.artists.length > 0 ||
+        (cached.playlists?.length || 0) > 0;
       setState(hasResults ? "results" : "no-results");
       return;
     }
 
-    // Clear immediately so old results never bleed into new search
-    setResult(null);
+    // Keep previous results visible while fetching so search UI never blanks out / disappears
     setState("loading");
 
     if (abortRef.current) abortRef.current.abort();
@@ -296,18 +323,21 @@ export function useSearch(options?: { lang?: string; userLangs?: string[] }) {
         songs: data.songs || [],
         albums: data.albums || [],
         artists: data.artists || [],
+        playlists: data.playlists || [],
       };
-      clientSearchCache.set(cacheKey, safeData);
+      setCachedSearch(cacheKey, safeData);
       setResult(safeData);
       const hasResults =
         safeData.songs.length > 0 ||
         safeData.albums.length > 0 ||
-        safeData.artists.length > 0;
+        safeData.artists.length > 0 ||
+        (safeData.playlists?.length || 0) > 0;
       setState(hasResults ? "results" : "no-results");
     } catch (err: any) {
       if (err.name === "CanceledError" || err.code === "ERR_CANCELED") return;
       console.error("Search error:", err);
-      setState("error");
+      // Keep stale results if we have them instead of blanking out on a transient error
+      setState((prev) => (prev === "results" ? "results" : "error"));
     }
   }, [selectedLang, userLanguages]);
 

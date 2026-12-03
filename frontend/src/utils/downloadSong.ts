@@ -31,18 +31,27 @@ export async function downloadSong(
   }
 
   let url = getBestAudioUrl(song.downloadUrl || song.download_url);
-  if (!url && song.id) {
+  if (!url && (song.id || song.name)) {
     try {
+      const rawUrl = import.meta.env.VITE_BACKEND_URL || "";
       const BACKEND = (
-        import.meta.env.VITE_BACKEND_URL ||
-        "https://heart-tone-l4h3.onrender.com"
+        isNative() && (!rawUrl || rawUrl.includes("localhost"))
+          ? "https://heart-tone-l4h3.onrender.com"
+          : rawUrl || "https://heart-tone-l4h3.onrender.com"
       ).replace(/\/$/, "");
-      const resp = await fetch(`${BACKEND}/api/search/stream-url?id=${song.id}`);
+      const qs = new URLSearchParams({
+        id: song.id || "",
+        title: song.name || "",
+        artist: getArtists(song) || "",
+      });
+      const resp = await fetch(`${BACKEND}/api/search/stream-url?${qs.toString()}`);
       if (resp.ok) {
         const data = await resp.json();
         if (data.downloadUrl?.length) {
           song.downloadUrl = data.downloadUrl;
           url = getBestAudioUrl(song.downloadUrl);
+        } else if (data.streamUrl) {
+          url = data.streamUrl.replace(/&amp;/g, "&");
         }
       }
     } catch (e) {

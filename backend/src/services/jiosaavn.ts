@@ -1,25 +1,106 @@
+import { decryptJioSaavnMediaUrl } from "../utils/desDecrypt.js";
+
 // ════════════════════════════════════════════════════════════════
-// JIOSAAVN SERVICE — Ultra-fast parallel fetching (Rich Results)
+// JIOSAAVN SERVICE — Load-Balanced Multi-Mirror + Direct API + DES Decryption
 // ════════════════════════════════════════════════════════════════
-// jiosavan-api2.vercel.app and saavn.sumit.co are the two working mirrors.
-// Both support /songs/:id, /search/songs, etc.
-// /songs/:id/suggestions returns success:false from JioSaavn's own backend for many
-// songs — this is a JioSaavn source-level issue, not fixable by switching wrappers.
-// Override via JIOSAAVN_API env variable if you have a private mirror.
+// Mirrors (jiosavan-api2.vercel.app removed after 402 DEPLOYMENT_DISABLED).
+// Direct www.jiosaavn.com/api.php + DES-ECB decrypt acts as primary/fallback everywhere.
 const DEFAULT_MIRRORS = [
   process.env.JIOSAAVN_API,
   process.env.JIOSAAVN_API_PRIMARY,
-  "https://jiosavan-api2.vercel.app/api",
   "https://saavn.sumit.co/api",
   process.env.JIOSAAVN_API_FALLBACK,
-].filter(Boolean) as string[];
+].filter((m): m is string => typeof m === "string" && m.length > 0 && !m.includes("jiosavan-api2.vercel.app"));
 
 export const JIOSAAVN_MIRRORS = Array.from(new Set(DEFAULT_MIRRORS));
-const JIOSAAVN_BASE = JIOSAAVN_MIRRORS[0] || "https://jiosavan-api2.vercel.app/api";
-const REQUEST_TIMEOUT = 5000; // 5 seconds
+const JIOSAAVN_BASE = JIOSAAVN_MIRRORS[0] || "https://saavn.sumit.co/api";
+const JIOSAAVN_DIRECT = "https://www.jiosaavn.com/api.php";
+const REQUEST_TIMEOUT = 4500;
 
-// Single-API fetchSafe with seamless mirror fallback
-const fetchSafe = async (urlOrPath: string, attempts = 2): Promise<any> => {
+// ── Load Balancer & Circuit Breaker State ───────────────────────────────────
+interface MirrorHealth {
+  breakerUntil: number;
+  ewmaLatencyMs: number;
+  failures: number;
+  successes: number;
+}
+const mirrorHealth = new Map<string, MirrorHealth>();
+let rrCounter = 0;
+
+function getMirrorHealth(base: string): MirrorHealth {
+  let h = mirrorHealth.get(base);
+  if (!h) {
+    h = { breakerUntil: 0, ewmaLatencyMs: 300, failures: 0, successes: 0 };
+    mirrorHealth.set(base, h);
+  }
+  return h;
+}
+
+function recordMirrorSuccess(base: string, latencyMs: number) {
+  const h = getMirrorHealth(base);
+  h.failures = 0;
+  h.successes++;
+  h.breakerUntil = 0;
+  h.ewmaLatencyMs = h.ewmaLatencyMs * 0.7 + latencyMs * 0.3;
+}
+
+function recordMirrorFailure(base: string, status?: number) {
+  const h = getMirrorHealth(base);
+  h.failures++;
+  // Dead deployment / hard block -> trip circuit breaker for 10 min
+  if (status === 402 || status === 403 || status === 404) {
+    h.breakerUntil = Date.now() + 10 * 60 * 1000;
+  } else if (status === 429 || (status && status >= 500) || h.failures >= 2) {
+    h.breakerUntil = Date.now() + 45 * 1000;
+  }
+}
+
+function getOrderedHealthyMirrors(): string[] {
+  const now = Date.now();
+  const healthy = JIOSAAVN_MIRRORS.filter((m) => getMirrorHealth(m).breakerUntil <= now);
+  if (healthy.length === 0) return [...JIOSAAVN_MIRRORS];
+  if (healthy.length === 1) return healthy;
+
+  // Sort by lowest latency, then rotate slightly for load distribution
+  healthy.sort((a, b) => getMirrorHealth(a).ewmaLatencyMs - getMirrorHealth(b).ewmaLatencyMs);
+  const start = rrCounter++ % healthy.length;
+  return [...healthy.slice(start), ...healthy.slice(0, start)];
+}
+
+// ── In-Flight Coalescing + Fast In-Memory Response Cache ────────────────────
+const inFlightCache = new Map<string, Promise<any>>();
+const memoryCache = new Map<string, { data: any; expiresAt: number }>();
+
+function getMemCache<T = any>(key: string): T | null {
+  const hit = memoryCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    memoryCache.delete(key);
+    return null;
+  }
+  return hit.data as T;
+}
+
+function setMemCache(key: string, data: any, ttlMs: number) {
+  if (memoryCache.size > 600) {
+    const keys = Array.from(memoryCache.keys()).slice(0, 100);
+    for (const k of keys) memoryCache.delete(k);
+  }
+  memoryCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+}
+
+async function coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inFlightCache.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = fn().finally(() => {
+    inFlightCache.delete(key);
+  });
+  inFlightCache.set(key, promise);
+  return promise;
+}
+
+// ── Single-API fetchSafe with Load Balancing & Circuit Breaker ──────────────
+const fetchSafe = async (urlOrPath: string, attempts = 1): Promise<any> => {
   let subpath = urlOrPath;
   const knownBases = [
     "https://jiosavan-api2.vercel.app/api",
@@ -34,19 +115,28 @@ const fetchSafe = async (urlOrPath: string, attempts = 2): Promise<any> => {
   }
   if (!subpath.startsWith("/")) subpath = "/" + subpath;
 
-  // Try each mirror until one succeeds
-  for (let mIdx = 0; mIdx < JIOSAAVN_MIRRORS.length; mIdx++) {
-    const base = JIOSAAVN_MIRRORS[mIdx];
-    const fullUrl = `${base}${subpath}`;
-    try {
-      const res = await fetchWithRetry(fullUrl, mIdx === 0 ? attempts : 1);
-      if (res && res.success !== false) return res;
-    } catch {
-      // Continue to next mirror
-    }
-  }
+  const cacheTtl = subpath.startsWith("/songs") ? 10 * 60 * 1000 : 45 * 1000;
+  const memHit = getMemCache(`safe:${subpath}`);
+  if (memHit) return memHit;
 
-  return null;
+  return coalesce(`safe:${subpath}`, async () => {
+    const mirrors = getOrderedHealthyMirrors();
+    for (let mIdx = 0; mIdx < mirrors.length; mIdx++) {
+      const base = mirrors[mIdx];
+      if (getMirrorHealth(base).breakerUntil > Date.now()) {
+        continue;
+      }
+      const fullUrl = `${base}${subpath}`;
+      const started = Date.now();
+      const res = await fetchWithRetry(fullUrl, mIdx === 0 ? attempts : 1, base);
+      if (res && res.success !== false) {
+        recordMirrorSuccess(base, Date.now() - started);
+        setMemCache(`safe:${subpath}`, res, cacheTtl);
+        return res;
+      }
+    }
+    return null;
+  });
 };
 
 // JioSaavnSong definition used by other files that import it
@@ -108,10 +198,11 @@ export function decodeHtmlEntities(text: string): string {
   );
 }
 
-// ── Shared fetcher with Retry (Handles 429, 500) ──────────────────
+// ── Shared fetcher with Retry & Breaker awareness ───────────────────────────
 async function fetchWithRetry(
   url: string,
-  attempts = 3,
+  attempts = 2,
+  mirrorBase?: string,
   timeout = REQUEST_TIMEOUT,
 ): Promise<any> {
   const isUserQuery = hasActiveUserQueries();
@@ -134,83 +225,88 @@ async function fetchWithRetry(
       });
       clearTimeout(timer);
 
-      if (res.status === 429) {
-        const wait = isUserQuery ? 800 : 1500 * (i + 1);
-        console.warn(
-          `[JioSaavn] 429, waiting ${wait}ms (attempt ${i + 1}/${attempts})`,
-        );
-        await delay(wait);
-        continue;
+      if (res.status === 402 || res.status === 403 || res.status === 404) {
+        if (mirrorBase) recordMirrorFailure(mirrorBase, res.status);
+        return null;
       }
 
-      if (!res.ok) {
-        if (res.status >= 500 && i < attempts - 1) {
-          console.warn(`[JioSaavn] ${res.status} on ${url}, retrying...`);
-          await delay(500 * (i + 1));
+      if (res.status === 429) {
+        if (mirrorBase) recordMirrorFailure(mirrorBase, 429);
+        if (i < attempts - 1) {
+          const wait = isUserQuery ? 400 : 1000;
+          await delay(wait);
           continue;
         }
         return null;
       }
 
-      return await res.json();
-    } catch (err: any) {
-      clearTimeout(timer);
-      if (err.name === "AbortError") {
-        if (i < attempts - 1) continue;
+      if (!res.ok) {
+        if (mirrorBase) recordMirrorFailure(mirrorBase, res.status);
+        if (res.status >= 500 && i < attempts - 1) {
+          await delay(300 * (i + 1));
+          continue;
+        }
         return null;
       }
-      console.error(
-        `[JioSaavn API Error] Request failed: ${err.message} on ${url}`,
-      );
+
+      const txt = await res.text();
+      try {
+        return JSON.parse(txt);
+      } catch {
+        if (mirrorBase) recordMirrorFailure(mirrorBase, 502);
+        return null;
+      }
+    } catch {
+      clearTimeout(timer);
+      if (mirrorBase) recordMirrorFailure(mirrorBase, 504);
+      if (i < attempts - 1) continue;
       return null;
     }
   }
+  return null;
 }
 
+// ── Direct jiosaavn.com fetcher (with coalescing + memory cache) ────────────
+async function fetchDirect(url: string, timeout = 3500): Promise<any> {
+  const memHit = getMemCache(`direct:${url}`);
+  if (memHit) return memHit;
 
-
-// ── Direct jiosaavn.com fetcher (needs Referer header) ─────────────────
-const JIOSAAVN_DIRECT = "https://www.jiosaavn.com/api.php";
-async function fetchDirect(url: string, timeout = 3000): Promise<any> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeout);
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        Referer: "https://www.jiosaavn.com/",
-        Accept: "application/json, text/plain, */*",
-        "Accept-Language": "en-IN,en;q=0.9,hi;q=0.8",
-      },
-    });
-    clearTimeout(t);
-    if (!res.ok) return null;
-    // Cloudflare challenge pages return very large HTML — detect by size
-    // jiosaavn.com returns text/html even for valid JSON responses, so we
-    // can't rely on content-type; instead try parsing and catch failures.
-    const text = await res.text();
-    if (text.length < 20) return null; // empty / too short
+  return coalesce(`direct:${url}`, async () => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeout);
     try {
-      return JSON.parse(text);
+      const res = await fetch(url, {
+        signal: ctrl.signal,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          Referer: "https://www.jiosaavn.com/",
+          Accept: "application/json, text/plain, */*",
+          "Accept-Language": "en-IN,en;q=0.9,hi;q=0.8",
+        },
+      });
+      clearTimeout(t);
+      if (!res.ok) return null;
+      const text = await res.text();
+      if (text.length < 2) return null;
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed) {
+          setMemCache(`direct:${url}`, parsed, url.includes("song.getDetails") ? 10 * 60 * 1000 : 60 * 1000);
+        }
+        return parsed;
+      } catch {
+        return null;
+      }
     } catch {
-      return null; // was an HTML challenge page, not JSON
+      clearTimeout(t);
+      return null;
     }
-  } catch {
-    clearTimeout(t);
-    return null;
-  }
+  });
 }
 
 // ───────────────────────────────────────────────────────────────
-// HYBRID SEARCH — two-tier fallback for correct results everywhere
-//
-// Tier 1 — direct jiosaavn.com: best ranking, may be geo-blocked on Render US
-// Tier 2 — wrapper API (JIOSAAVN_BASE): accessible everywhere, good fallback
-//
-// Both fire in PARALLEL — zero extra latency.
-// normalizeSongToCanonical handles both direct and wrapper response formats.
+// HYBRID SEARCH — Parallel Direct JioSaavn + Healthy Mirror Race
 // ───────────────────────────────────────────────────────────────
 export async function searchSongsHybrid(
   query: string,
@@ -222,12 +318,11 @@ export async function searchSongsHybrid(
 
   const n = Math.min(limit, 50);
 
-  // Fire Tier 1 (direct jiosaavn.com) and Tier 2 (wrapper) in PARALLEL.
   const [directSettled, wrapperSettled] = await Promise.allSettled([
     fetchDirect(
       `${JIOSAAVN_DIRECT}?__call=search.getResults&_format=json&_marker=0&ctx=web6dot0` +
         `&n=${n}&p=1&q=${encodeURIComponent(q)}`,
-      2500,
+      3500,
     ),
     fetchSafe(
       `${JIOSAAVN_BASE}/search/songs?query=${encodeURIComponent(q)}&limit=${n}`,
@@ -244,7 +339,6 @@ export async function searchSongsHybrid(
       ? wrapperSettled.value?.data?.results || wrapperSettled.value?.results || []
       : [];
 
-  // ── TIER 1: direct jiosaavn.com returned results ────────────────────
   if (rawDirect.length > 0) {
     const wrapperMap = new Map<string, any>();
     for (const s of rawWrapper) {
@@ -252,7 +346,6 @@ export async function searchSongsHybrid(
       if (id) wrapperMap.set(id, s);
     }
 
-    // Enrich direct songs with working downloadUrls & images from wrapper
     for (const d of rawDirect) {
       const id = String(d.id || "");
       const w = wrapperMap.get(id);
@@ -266,7 +359,6 @@ export async function searchSongsHybrid(
       }
     }
 
-    // Merge wrapper results for extra coverage (dedup by ID)
     const seen = new Set<string>(rawDirect.map((s: any) => String(s.id || "")));
     const combined = [...rawDirect];
     for (const s of rawWrapper) {
@@ -279,13 +371,18 @@ export async function searchSongsHybrid(
     return normalizeSongsToCanonical(combined).slice(0, limit);
   }
 
-  // ── TIER 2: wrapper fallback ────────────────────────────────────────
   if (rawWrapper.length > 0) {
     return normalizeSongsToCanonical(rawWrapper).slice(0, limit);
   }
 
-  // ── Last resort: enriched wrapper query with knownArtist ────────────
   if (knownArtist) {
+    const directEnriched = await fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=search.getResults&_format=json&_marker=0&ctx=web6dot0&n=30&p=1&q=${encodeURIComponent(`${q} ${knownArtist}`)}`,
+      3500,
+    );
+    const directRows = directEnriched?.results || [];
+    if (directRows.length > 0) return normalizeSongsToCanonical(directRows).slice(0, limit);
+
     const enriched = (await fetchSafe(
       `${JIOSAAVN_BASE}/search/songs?query=${encodeURIComponent(`${q} ${knownArtist}`)}&limit=30`,
     )) as any;
@@ -296,46 +393,118 @@ export async function searchSongsHybrid(
   return [];
 }
 
-// Wrapper-based search (used by dashboardEngine, searchEnhancer, ai route, etc.)
-// Note: broken for some international artists — use searchSongsHybrid in search route
+// Resilient song search: wrapper + direct jiosaavn.com fallback (returns canonical stream-ready songs)
 export async function searchSongs(
   query: string,
   limit = 50,
   page = 1,
 ): Promise<any[]> {
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}&page=${page}`,
-  )) as any;
-  const results = data?.data?.results || data?.results || [];
-  return results.map((song: any) => ({
-    ...song,
-    name: decodeHtmlEntities(song.name || song.title),
-    album:
-      typeof song.album === "object"
-        ? { ...song.album, name: decodeHtmlEntities(song.album?.name) }
-        : song.album,
-  }));
+  const q = query.trim();
+  if (!q) return [];
+  const n = Math.min(limit, 50);
+
+  const [directRes, wrapperRes] = await Promise.allSettled([
+    fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=search.getResults&_format=json&_marker=0&ctx=web6dot0&n=${n}&p=${page}&q=${encodeURIComponent(q)}`,
+      3500,
+    ),
+    fetchSafe(
+      `${JIOSAAVN_BASE}/search/songs?query=${encodeURIComponent(q)}&limit=${n}&page=${page}`,
+      1,
+    ),
+  ]);
+
+  const directResults: any[] =
+    directRes.status === "fulfilled" ? directRes.value?.results || [] : [];
+  const wrapperResults: any[] =
+    wrapperRes.status === "fulfilled"
+      ? wrapperRes.value?.data?.results || wrapperRes.value?.results || []
+      : [];
+
+  const merged: any[] = [];
+  const seen = new Set<string>();
+  for (const s of [...directResults, ...wrapperResults]) {
+    const id = String(s?.id || s?.songId || "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(s);
+  }
+
+  return merged.map((song: any) => {
+    const norm = normalizeSongToCanonical(song);
+    return norm || {
+      ...song,
+      name: decodeHtmlEntities(song.name || song.title || song.song),
+      album:
+        typeof song.album === "object"
+          ? { ...song.album, name: decodeHtmlEntities(song.album?.name) }
+          : decodeHtmlEntities(song.album || ""),
+    };
+  });
 }
 
 export async function searchAlbums(query: string, limit = 50): Promise<any[]> {
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/search/albums?query=${encodeURIComponent(query)}&limit=${limit}`,
-  )) as any;
-  const results = data?.data?.results || data?.results || [];
-  return results.map((album: any) => ({
-    ...album,
-    language: String(album.language || album.more_info?.language || "").toLowerCase(),
-    year: String(album.year || (album.releaseDate ? String(album.releaseDate).slice(0, 4) : "") || (album.more_info?.year || "")),
-    name: decodeHtmlEntities(album.name || album.title),
-    primaryArtists: decodeHtmlEntities(
-      album.primaryArtists ||
-      album.artist ||
-      (Array.isArray(album.artists?.primary) ? album.artists.primary.map((x: any) => x.name).join(", ") : "") ||
-      album.music ||
-      album.subtitle ||
-      "Various Artists"
+  const q = query.trim();
+  if (!q) return [];
+  const n = Math.min(limit, 40);
+
+  const [directRes, wrapperRes] = await Promise.allSettled([
+    fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=search.getAlbumResults&_format=json&_marker=0&ctx=web6dot0&n=${n}&p=1&q=${encodeURIComponent(q)}`,
+      3500,
     ),
-  }));
+    fetchSafe(
+      `${JIOSAAVN_BASE}/search/albums?query=${encodeURIComponent(q)}&limit=${n}`,
+      1,
+    ),
+  ]);
+
+  const directResults: any[] =
+    directRes.status === "fulfilled" ? directRes.value?.results || [] : [];
+  const wrapperResults: any[] =
+    wrapperRes.status === "fulfilled"
+      ? wrapperRes.value?.data?.results || wrapperRes.value?.results || []
+      : [];
+
+  const seen = new Set<string>();
+  const combined: any[] = [];
+  for (const a of [...wrapperResults, ...directResults]) {
+    const id = String(a?.id || a?.albumid || "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    combined.push({ ...a, id });
+  }
+
+  return combined.map((album: any) => {
+    const rawImg = album.image;
+    const image =
+      typeof rawImg === "string"
+        ? rawImg.replace(/\b(50|150|175)x\1\b/g, "500x500")
+        : rawImg;
+    return {
+      ...album,
+      image,
+      language: String(album.language || album.more_info?.language || "").toLowerCase(),
+      year: String(
+        album.year ||
+          (album.releaseDate ? String(album.releaseDate).slice(0, 4) : "") ||
+          album.more_info?.year ||
+          "",
+      ),
+      name: decodeHtmlEntities(album.name || album.title || album.text || ""),
+      primaryArtists: decodeHtmlEntities(
+        album.primaryArtists ||
+          album.primary_artists ||
+          (typeof album.artist === "string" ? album.artist : "") ||
+          (Array.isArray(album.artists?.primary)
+            ? album.artists.primary.map((x: any) => x.name).join(", ")
+            : "") ||
+          album.music ||
+          album.subtitle ||
+          "Various Artists",
+      ),
+    };
+  });
 }
 
 export function rankArtists(query: string, artists: any[]): any[] {
@@ -378,40 +547,124 @@ export function rankArtists(query: string, artists: any[]): any[] {
 }
 
 export async function searchArtists(query: string, limit = 10): Promise<any[]> {
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/search/artists?query=${encodeURIComponent(query)}&limit=${limit}`,
-  )) as any;
-  const results = data?.data?.results || data?.results || [];
-  const mapped = results.map((artist: any) => ({
-    ...artist,
-    name: decodeHtmlEntities(artist.name || artist.title),
-  }));
-  return rankArtists(query, mapped);
+  const q = query.trim();
+  if (!q) return [];
+  const n = Math.min(limit, 20);
+
+  const [directRes, wrapperRes] = await Promise.allSettled([
+    fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=search.getArtistResults&_format=json&_marker=0&ctx=web6dot0&n=${n}&p=1&q=${encodeURIComponent(q)}`,
+      3500,
+    ),
+    fetchSafe(
+      `${JIOSAAVN_BASE}/search/artists?query=${encodeURIComponent(q)}&limit=${n}`,
+      1,
+    ),
+  ]);
+
+  const directResults: any[] =
+    directRes.status === "fulfilled" ? directRes.value?.results || [] : [];
+  const wrapperResults: any[] =
+    wrapperRes.status === "fulfilled"
+      ? wrapperRes.value?.data?.results || wrapperRes.value?.results || []
+      : [];
+
+  const seen = new Set<string>();
+  const combined: any[] = [];
+  for (const a of [...wrapperResults, ...directResults]) {
+    const id = String(a?.id || a?.artistid || "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const img =
+      typeof a.image === "string"
+        ? a.image.replace(/\b(50|150|175)x\1\b/g, "500x500")
+        : a.image;
+    combined.push({
+      ...a,
+      id,
+      image: img,
+      name: decodeHtmlEntities(a.name || a.title || ""),
+    });
+  }
+
+  return rankArtists(query, combined);
 }
 
 export async function searchPlaylists(query: string, limit = 10): Promise<any[]> {
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/search/playlists?query=${encodeURIComponent(query)}&limit=${limit}`,
-  )) as any;
-  const results = data?.data?.results || data?.results || [];
-  return results.map((playlist: any) => ({
-    ...playlist,
-    name: decodeHtmlEntities(playlist.name || playlist.title),
-  }));
+  const q = query.trim();
+  if (!q) return [];
+  const n = Math.min(limit, 20);
+
+  const [directRes, wrapperRes] = await Promise.allSettled([
+    fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=search.getPlaylistResults&_format=json&_marker=0&ctx=web6dot0&n=${n}&p=1&q=${encodeURIComponent(q)}`,
+      3500,
+    ),
+    fetchSafe(
+      `${JIOSAAVN_BASE}/search/playlists?query=${encodeURIComponent(q)}&limit=${n}`,
+      1,
+    ),
+  ]);
+
+  const directResults: any[] =
+    directRes.status === "fulfilled" ? directRes.value?.results || [] : [];
+  const wrapperResults: any[] =
+    wrapperRes.status === "fulfilled"
+      ? wrapperRes.value?.data?.results || wrapperRes.value?.results || []
+      : [];
+
+  const seen = new Set<string>();
+  const combined: any[] = [];
+  for (const p of [...wrapperResults, ...directResults]) {
+    const id = String(p?.id || p?.listid || "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const rawImg = p.image;
+    const image =
+      typeof rawImg === "string"
+        ? rawImg.replace(/\b(50|150|175)x\1\b/g, "500x500")
+        : rawImg;
+    combined.push({
+      ...p,
+      id,
+      image,
+      language: String(p.language || "").toLowerCase(),
+      songCount: Number(p.songCount || p.count || p.list_count || 0),
+      name: decodeHtmlEntities(p.name || p.title || p.listname || ""),
+    });
+  }
+  return combined;
 }
 
 export async function getPlaylistSongs(playlistId: string): Promise<any[]> {
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/playlists?id=${playlistId}`,
-  )) as any;
-  return data?.data?.songs || data?.songs || [];
+  const pl = await getPlaylistDetails(playlistId);
+  return pl?.songs || pl?.list || [];
 }
 
 export async function getPlaylistDetails(playlistId: string): Promise<any> {
   const data = (await fetchSafe(
     `${JIOSAAVN_BASE}/playlists?id=${playlistId}`,
   )) as any;
-  return data?.data || data || null;
+  const wrapperPl = data?.data || data;
+  if (wrapperPl && (Array.isArray(wrapperPl.songs) || wrapperPl.name || wrapperPl.title)) {
+    return wrapperPl;
+  }
+
+  // Fallback directly to www.jiosaavn.com/api.php
+  const direct = await fetchDirect(
+    `${JIOSAAVN_DIRECT}?__call=playlist.getDetails&_format=json&_marker=0&ctx=web6dot0&listid=${encodeURIComponent(playlistId)}`,
+    4000,
+  );
+  if (!direct || (!direct.listid && !direct.songs)) return null;
+  const rawImg = direct.image;
+  return {
+    ...direct,
+    id: String(direct.listid || playlistId),
+    name: decodeHtmlEntities(direct.listname || direct.title || "Featured Playlist"),
+    description: decodeHtmlEntities(direct.subtitle_desc?.[0] || direct.H2 || direct.subheading || ""),
+    image: typeof rawImg === "string" ? rawImg.replace(/\b(50|150|175)x\1\b/g, "500x500") : rawImg,
+    songs: normalizeSongsToCanonical(direct.songs || direct.list || []),
+  };
 }
 
 // ── Entity Details ─────────────────────────────────────────────
@@ -419,21 +672,33 @@ export async function getAlbumDetails(albumId: string): Promise<any> {
   const data = (await fetchSafe(
     `${JIOSAAVN_BASE}/albums?id=${albumId}`,
   )) as any;
-  return data?.data || data || null;
+  const wrapperAlb = data?.data || data;
+  if (wrapperAlb && (Array.isArray(wrapperAlb.songs) || wrapperAlb.name || wrapperAlb.title)) {
+    return wrapperAlb;
+  }
+
+  const direct = await fetchDirect(
+    `${JIOSAAVN_DIRECT}?__call=content.getAlbumDetails&_format=json&_marker=0&ctx=web6dot0&albumid=${encodeURIComponent(albumId)}`,
+    4000,
+  );
+  if (!direct || (!direct.albumid && !direct.songs)) return null;
+  const rawImg = direct.image;
+  return {
+    ...direct,
+    id: String(direct.albumid || direct.id || albumId),
+    name: decodeHtmlEntities(direct.title || direct.name || ""),
+    primaryArtists: decodeHtmlEntities(direct.primary_artists || direct.music || ""),
+    image: typeof rawImg === "string" ? rawImg.replace(/\b(50|150|175)x\1\b/g, "500x500") : rawImg,
+    songs: normalizeSongsToCanonical(direct.songs || []),
+  };
 }
 
 export async function getAlbumSongs(albumId: string): Promise<any[]> {
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/albums?id=${albumId}`,
-  )) as any;
-  return data?.data?.songs || data?.songs || [];
+  const alb = await getAlbumDetails(albumId);
+  return alb?.songs || [];
 }
 
 // ─── CANONICAL TYPE AND NORMALIZATION ───────────────────────────────────────
-
-// ═══════════════════════════════════════════════════════════════
-// CANONICAL SONG TYPE — used by search route and searchRanker
-// ═══════════════════════════════════════════════════════════════
 export interface Song {
   id: string;
   name: string;
@@ -453,60 +718,75 @@ export interface Song {
 
 // ─── Normalize any raw song shape (wrapper OR direct jiosaavn.com) ─
 export function normalizeSongToCanonical(raw: any): Song | null {
-  if (!raw?.id) return null;
+  if (!raw?.id && !raw?.songId) return null;
+  const songId = String(raw.id || raw.songId || "");
+  const info = raw.more_info || {};
 
   // ── Artists ──────────────────────────────────────────────────
   let primaryArtists = "";
   if (typeof raw.primaryArtists === "string" && raw.primaryArtists) {
     primaryArtists = raw.primaryArtists;
   } else if (typeof raw.primary_artists === "string" && raw.primary_artists) {
-    primaryArtists = raw.primary_artists; // direct jiosaavn.com API
+    primaryArtists = raw.primary_artists;
+  } else if (typeof info.primary_artists === "string" && info.primary_artists) {
+    primaryArtists = info.primary_artists;
   } else if (typeof raw.singers === "string" && raw.singers) {
-    primaryArtists = raw.singers; // direct API fallback
+    primaryArtists = raw.singers;
+  } else if (typeof info.singers === "string" && info.singers) {
+    primaryArtists = info.singers;
   } else if (Array.isArray(raw.artists?.primary)) {
     primaryArtists = raw.artists.primary
       .map((a: any) => (typeof a === "string" ? a : a.name || ""))
       .filter(Boolean)
       .join(", ");
+  } else if (typeof raw.artist === "string" && raw.artist) {
+    primaryArtists = raw.artist;
   }
 
-  // ── Stream URL ────────────────────────────────────────────────
-  // Priority order:
-  //   1. raw.streamUrl (already normalized upstream)
-  //   2. downloadUrl[].url or .link (V1/V2 wrapper shape)
-  //   3. more_info.encrypted_media_url (direct jiosaavn.com shape) ← NEW
-  //   4. more_info.media_url fallback                              ← NEW
-  let streamUrl: string | null = raw.streamUrl || null;
+  // ── Stream URL & Download URLs ───────────────────────────────
+  let downloadUrl: Array<{ quality: string; url: string }> | null =
+    Array.isArray(raw.downloadUrl) && raw.downloadUrl.length > 0
+      ? raw.downloadUrl
+          .map((d: any) => ({
+            quality: d.quality || "160kbps",
+            url: String(d.url || d.link || "").replace(/&amp;/g, "&"),
+          }))
+          .filter((d: any) => d.url.startsWith("http"))
+      : null;
 
-  if (!streamUrl && Array.isArray(raw.downloadUrl)) {
+  let streamUrl: string | null =
+    typeof raw.streamUrl === "string" && raw.streamUrl.startsWith("http")
+      ? raw.streamUrl.replace(/&amp;/g, "&")
+      : null;
+
+  if (!streamUrl && downloadUrl && downloadUrl.length > 0) {
     const ORDER = ["320kbps", "160kbps", "96kbps", "48kbps", "12kbps"];
     for (const q of ORDER) {
-      const entry = raw.downloadUrl.find((d: any) => d.quality === q);
-      const u = entry?.url || entry?.link || "";
-      if (u && u !== "null" && u.startsWith("http")) {
-        streamUrl = u.replace(/&amp;/g, "&");
+      const entry = downloadUrl.find((d) => d.quality === q);
+      if (entry?.url) {
+        streamUrl = entry.url;
         break;
       }
     }
-    // Last-resort: take whatever URL exists
-    if (!streamUrl) {
-      for (const entry of raw.downloadUrl) {
-        const u = entry?.url || entry?.link || "";
-        if (u && u.startsWith("http")) {
-          streamUrl = u.replace(/&amp;/g, "&");
-          break;
-        }
+    if (!streamUrl) streamUrl = downloadUrl[0]?.url || null;
+  }
+
+  // Decrypt JioSaavn direct encrypted_media_url whenever streamUrl/downloadUrl is missing
+  const encUrl = raw.encrypted_media_url || info.encrypted_media_url;
+  const has320 = String(raw["320kbps"] ?? info["320kbps"] ?? "true") !== "false";
+  if ((!streamUrl || !downloadUrl || downloadUrl.length === 0) && encUrl && typeof encUrl === "string") {
+    const decrypted = decryptJioSaavnMediaUrl(encUrl, has320);
+    if (decrypted.length > 0) {
+      if (!downloadUrl || downloadUrl.length === 0) {
+        downloadUrl = decrypted;
+      }
+      if (!streamUrl) {
+        streamUrl = decrypted[0].url;
       }
     }
   }
 
-  // ✅ FIX: Direct jiosaavn.com songs carry stream URL in root or more_info
-  // This fires when Tier 1 wins and no enrichment loop ran
-  const encUrl = raw.encrypted_media_url || raw.more_info?.encrypted_media_url;
-  if (!streamUrl && encUrl && typeof encUrl === "string" && encUrl.startsWith("http")) {
-    streamUrl = decodeHtmlEntities(encUrl);
-  }
-  const medUrl = raw.media_url || raw.more_info?.media_url;
+  const medUrl = raw.media_url || info.media_url;
   if (!streamUrl && medUrl && typeof medUrl === "string" && medUrl.startsWith("http")) {
     streamUrl = decodeHtmlEntities(medUrl);
   }
@@ -527,43 +807,39 @@ export function normalizeSongToCanonical(raw: any): Song | null {
       "";
     if (u) image = u;
   } else if (typeof raw.image === "string" && raw.image) {
-    // Direct jiosaavn.com returns a string image URL — upscale it
     image = raw.image.replace(/\b(50|150|175)x\1\b/g, "500x500");
   }
 
-  // ── Play count: handle string (direct API) or number (wrapper) ─
   const playCount = Math.max(
     0,
-    parseInt(String(raw.play_count || raw.playCount || "0"), 10) || 0,
+    parseInt(String(raw.play_count || raw.playCount || info.play_count || "0"), 10) || 0,
   );
 
   return {
-    id: String(raw.id || raw.songId || ""),
+    id: songId,
     name: decodeHtmlEntities(raw.name || raw.title || raw.song || "Unknown"),
     primaryArtists: decodeHtmlEntities(primaryArtists.trim()),
     image,
     album:
       typeof raw.album === "object"
         ? decodeHtmlEntities(raw.album?.name || "")
-        : decodeHtmlEntities(raw.album || ""),
+        : decodeHtmlEntities(raw.album || info.album || ""),
     albumId:
-      typeof raw.album === "object" ? raw.album?.id || "" : raw.albumId || "",
-    duration: Number(raw.duration) || 0,
-    language: (raw.language || "").toLowerCase(),
+      typeof raw.album === "object" ? raw.album?.id || "" : String(raw.albumid || raw.albumId || info.album_id || ""),
+    duration: Number(raw.duration || info.duration) || 0,
+    language: String(raw.language || info.language || "").toLowerCase(),
     year: String(
       raw.year ||
-      (raw.releaseDate ? String(raw.releaseDate).slice(0, 4) : "") ||
-      (raw.release_date ? String(raw.release_date).slice(0, 4) : "") ||
-      (raw.more_info?.year || "")
+        (raw.releaseDate ? String(raw.releaseDate).slice(0, 4) : "") ||
+        (raw.release_date ? String(raw.release_date).slice(0, 4) : "") ||
+        info.year ||
+        "",
     ),
-    releaseDate: raw.releaseDate ? String(raw.releaseDate) : undefined,
+    releaseDate: raw.releaseDate ? String(raw.releaseDate) : raw.release_date ? String(raw.release_date) : undefined,
     streamUrl,
-    downloadUrl:
-      Array.isArray(raw.downloadUrl) && raw.downloadUrl.length > 0
-        ? raw.downloadUrl
-        : null,
+    downloadUrl,
     playCount,
-    url: raw.url || "",
+    url: raw.url || raw.perma_url || "",
   };
 }
 
@@ -579,20 +855,30 @@ export function normalizeSongsToCanonical(raws: any[]): Song[] {
     .filter((s): s is Song => s !== null && s.id !== "");
 }
 
-// ─── Fetch multiple songs by ID in parallel (wrapper) ─────────────
-// Used to inject pinned songs (e.g. Ed Sheeran for "shape of you")
-// that the wrapper search index never returns.
+// ─── Fetch multiple songs by ID in parallel ──────────────────────────────────
 export async function fetchSongsByIds(ids: string[]): Promise<Song[]> {
   if (!ids.length) return [];
   try {
     const directRes = await fetchDirect(
       `${JIOSAAVN_DIRECT}?__call=song.getDetails&pids=${encodeURIComponent(ids.join(","))}&_format=json&_marker=0&ctx=web6dot0`,
-      3500
+      3800,
     );
-    if (directRes && Array.isArray(directRes.songs) && directRes.songs.length > 0) {
-      return normalizeSongsToCanonical(directRes.songs);
+    const directSongs = Array.isArray(directRes?.songs)
+      ? directRes.songs
+      : directRes && typeof directRes === "object"
+      ? Object.values(directRes).filter((v: any) => v && typeof v === "object" && v.id)
+      : [];
+    if (directSongs.length > 0) {
+      return normalizeSongsToCanonical(directSongs);
     }
   } catch {}
+
+  const batchWrapper = await fetchSafe(`${JIOSAAVN_BASE}/songs?ids=${encodeURIComponent(ids.join(","))}`);
+  const batchArr = batchWrapper?.data || batchWrapper;
+  if (Array.isArray(batchArr) && batchArr.length > 0) {
+    return normalizeSongsToCanonical(batchArr);
+  }
+
   const results = await Promise.allSettled(
     ids.map((id) => fetchSafe(`${JIOSAAVN_BASE}/songs/${id}`) as Promise<any>),
   );
@@ -606,7 +892,7 @@ export async function fetchSongsByIds(ids: string[]): Promise<Song[]> {
   return songs;
 }
 
-// ─── SEARCH ALL — songs + artists + albums in one call ────────────
+// ─── SEARCH ALL — songs + artists + albums in one call ───────────────────────
 export async function searchAll(query: string): Promise<{
   songs: Song[];
   artists: any[];
@@ -614,21 +900,42 @@ export async function searchAll(query: string): Promise<{
 }> {
   const q = query.trim();
   if (!q) return { songs: [], artists: [], albums: [] };
-  const data = (await fetchSafe(
-    `${JIOSAAVN_BASE}/search?query=${encodeURIComponent(q)}`,
-  )) as any;
-  // wrapper returns { success, data: { songs: { results }, albums: { results }, artists: { results } } }
-  // OR { data: { songs: { results }, ... } }
+
+  const [wrapperRes, directRes] = await Promise.allSettled([
+    fetchSafe(`${JIOSAAVN_BASE}/search?query=${encodeURIComponent(q)}`, 1),
+    fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=autocomplete.get&_format=json&_marker=0&ctx=web6dot0&query=${encodeURIComponent(q)}`,
+      3000,
+    ),
+  ]);
+
+  const data = wrapperRes.status === "fulfilled" ? wrapperRes.value : null;
   const d = data?.data || data || {};
-  const rawSongs = d?.songs?.results || [];
-  const rawArtists = d?.artists?.results || [];
-  const rawAlbums = d?.albums?.results || [];
+  const wrapperSongs = d?.songs?.results || [];
+  const wrapperArtists = d?.artists?.results || [];
+  const wrapperAlbums = d?.albums?.results || [];
+
+  const ac = directRes.status === "fulfilled" ? directRes.value : null;
+  const directSongs = ac?.songs?.data || [];
+  const directArtists = ac?.artists?.data || [];
+  const directAlbums = ac?.albums?.data || [];
+
+  let finalSongsRaw = wrapperSongs;
+  if (finalSongsRaw.length === 0 && directSongs.length > 0) {
+    const pids = directSongs.map((s: any) => s.id).filter(Boolean).slice(0, 8);
+    const fetched = pids.length > 0 ? await fetchSongsByIds(pids) : [];
+    finalSongsRaw = fetched.length > 0 ? fetched : directSongs;
+  }
+
+  const rawArtists = wrapperArtists.length > 0 ? wrapperArtists : directArtists;
+  const rawAlbums = wrapperAlbums.length > 0 ? wrapperAlbums : directAlbums;
+
   return {
     songs: normalizeSongsToCanonical(
-      rawSongs.map((s: any) => ({
+      finalSongsRaw.map((s: any) => ({
         ...s,
         name: s.name || s.title,
-        primaryArtists: s.primaryArtists || s.artists?.primary?.[0]?.name || "",
+        primaryArtists: s.primaryArtists || s.artists?.primary?.[0]?.name || s.more_info?.primary_artists || "",
       })),
     ),
     artists: rawArtists
@@ -641,7 +948,7 @@ export async function searchAll(query: string): Promise<{
             a.image[a.image.length - 1]?.url ||
             "/placeholder.png"
           : typeof a.image === "string"
-            ? a.image
+            ? a.image.replace(/\b(50|150|175)x\1\b/g, "500x500")
             : "/placeholder.png",
         url: a.url || "",
       }))
@@ -657,14 +964,14 @@ export async function searchAll(query: string): Promise<{
             a.image[a.image.length - 1]?.url ||
             "/placeholder.png"
           : typeof a.image === "string"
-            ? a.image
+            ? a.image.replace(/\b(50|150|175)x\1\b/g, "500x500")
             : "/placeholder.png",
-        year: String(a.year || ""),
+        year: String(a.year || a.more_info?.year || ""),
         primaryArtists: decodeHtmlEntities(
           a.primaryArtists ||
+          a.music ||
           a.artist ||
           (Array.isArray(a.artists?.primary) ? a.artists.primary.map((x: any) => x.name).join(", ") : "") ||
-          a.music ||
           a.subtitle ||
           a.description ||
           "Various Artists"
@@ -681,7 +988,8 @@ const KNOWN_ARTIST_MAP: Record<string, { name: string; image: string }> = {
   "3799917": { name: "Taylor Swift", image: "https://c.saavncdn.com/artists/Taylor_Swift_500x500.jpg" },
   "1433699": { name: "The Weeknd", image: "https://c.saavncdn.com/artists/The_Weeknd_500x500.jpg" },
   "596989": { name: "Anirudh Ravichander", image: "https://c.saavncdn.com/artists/Anirudh_Ravichander_500x500.jpg" },
-  "456863": { name: "Anirudh Ravichander", image: "https://c.saavncdn.com/artists/Anirudh_Ravichander_500x500.jpg" },
+  "455663": { name: "Anirudh Ravichander", image: "https://c.saavncdn.com/artists/Anirudh_Ravichander_500x500.jpg" },
+  "456863": { name: "Ilaiyaraaja", image: "https://c.saavncdn.com/artists/Ilaiyaraaja_500x500.jpg" },
   "17063328": { name: "Drake", image: "https://c.saavncdn.com/artists/Drake_500x500.jpg" },
   "929381": { name: "Ed Sheeran", image: "https://c.saavncdn.com/artists/Ed_Sheeran_500x500.jpg" },
   "16568113": { name: "Shreya Ghoshal", image: "https://c.saavncdn.com/artists/Shreya_Ghoshal_500x500.jpg" },
@@ -718,7 +1026,22 @@ export async function fetchArtistSongs(
   }
   let songs = normalizeSongsToCanonical(raws);
 
-  // Robust Fallback: If wrapper ID returns < 20 songs, search artist top songs for 50 tracks
+  if (songs.length < 20) {
+    try {
+      const directArt = await fetchDirect(
+        `${JIOSAAVN_DIRECT}?__call=artist.getArtistPageDetails&_format=json&_marker=0&ctx=web6dot0&artistId=${encodeURIComponent(id)}&n_song=40&n_album=10&page=${startPage - 1}`,
+        3500,
+      );
+      const artSongs = directArt?.topSongs?.songs || directArt?.topSongs || [];
+      for (const norm of normalizeSongsToCanonical(Array.isArray(artSongs) ? artSongs : [])) {
+        if (!seen.has(norm.id)) {
+          seen.add(norm.id);
+          songs.push(norm);
+        }
+      }
+    } catch {}
+  }
+
   if (songs.length < 20) {
     const known = KNOWN_ARTIST_MAP[id];
     const searchName = known?.name || id;
@@ -737,15 +1060,44 @@ export async function fetchArtistSongs(
 }
 
 export async function fetchAlbumSongs(id: string): Promise<Song[]> {
-  const data = (await fetchSafe(`${JIOSAAVN_BASE}/albums?id=${id}`)) as any;
-  const raws = data?.data?.songs || data?.songs || [];
+  const alb = await getAlbumDetails(id);
+  const raws = alb?.songs || [];
   return normalizeSongsToCanonical(raws);
 }
 
 export async function fetchSongById(id: string): Promise<Song | null> {
-  const raw = await getSongDetails(id);
-  const song = Array.isArray(raw) ? raw[0] : raw;
-  return normalizeSongToCanonical(song);
+  if (!id) return null;
+  const cached = getMemCache<Song>(`song:canon:${id}`);
+  if (cached?.streamUrl) return cached;
+
+  // Race Direct song.getDetails AND Wrapper /songs/:id in parallel for instant reliable playback!
+  const [directSettled, wrapperSettled] = await Promise.allSettled([
+    fetchDirect(
+      `${JIOSAAVN_DIRECT}?__call=song.getDetails&pids=${encodeURIComponent(id)}&_format=json&_marker=0&ctx=web6dot0`,
+      3800,
+    ),
+    fetchSafe(`${JIOSAAVN_BASE}/songs/${id}`, 1),
+  ]);
+
+  let directNorm: Song | null = null;
+  if (directSettled.status === "fulfilled" && directSettled.value) {
+    const dv = directSettled.value;
+    const rawDirect = Array.isArray(dv.songs)
+      ? dv.songs[0]
+      : dv[id] || Object.values(dv).find((v: any) => v && typeof v === "object" && v.id);
+    directNorm = normalizeSongToCanonical(rawDirect);
+  }
+
+  let wrapperNorm: Song | null = null;
+  if (wrapperSettled.status === "fulfilled" && wrapperSettled.value) {
+    const wv = wrapperSettled.value?.data || wrapperSettled.value;
+    const rawWrap = Array.isArray(wv) ? wv[0] : wv;
+    wrapperNorm = normalizeSongToCanonical(rawWrap);
+  }
+
+  const best = (wrapperNorm?.streamUrl ? wrapperNorm : null) || directNorm || wrapperNorm;
+  if (best) setMemCache(`song:canon:${id}`, best, 10 * 60 * 1000);
+  return best;
 }
 
 export async function getSuggestions(
@@ -760,14 +1112,36 @@ export async function getSuggestions(
 
 export async function getTopSearches(): Promise<any[]> {
   const data = (await fetchSafe(`${JIOSAAVN_BASE}/search/top`)) as any;
-  return data?.data || [];
+  if (data?.data?.length) return data.data;
+  const direct = await fetchDirect(
+    `${JIOSAAVN_DIRECT}?__call=content.getTopSearches&_format=json&_marker=0&ctx=web6dot0`,
+    3000,
+  );
+  return Array.isArray(direct) ? direct : [];
 }
 
 export async function getArtistDetails(id: string): Promise<any> {
   try {
-    const data = (await fetchSafe(`${JIOSAAVN_BASE}/artists?id=${id}`)) as any;
-    const res = data?.data || data;
-    if (res && res.name && res.name !== "null") return res;
+    const [wrapperRes, directRes] = await Promise.allSettled([
+      fetchSafe(`${JIOSAAVN_BASE}/artists?id=${id}`, 1),
+      fetchDirect(
+        `${JIOSAAVN_DIRECT}?__call=artist.getArtistPageDetails&_format=json&_marker=0&ctx=web6dot0&artistId=${encodeURIComponent(id)}&n_song=25&n_album=10&page=0`,
+        3500,
+      ),
+    ]);
+    const wData = wrapperRes.status === "fulfilled" ? wrapperRes.value?.data || wrapperRes.value : null;
+    if (wData && wData.name && wData.name !== "null") return wData;
+
+    const dData = directRes.status === "fulfilled" ? directRes.value : null;
+    if (dData && dData.name && dData.name !== "null") {
+      return {
+        ...dData,
+        id,
+        image: typeof dData.image === "string"
+          ? dData.image.replace(/\b(50|150|175)x\1\b/g, "500x500")
+          : dData.image,
+      };
+    }
   } catch {}
 
   const known = KNOWN_ARTIST_MAP[id];
@@ -788,12 +1162,26 @@ export async function getArtistDetails(id: string): Promise<any> {
 }
 
 export async function getSongDetails(id: string): Promise<any> {
-  const data = (await fetchSafe(`${JIOSAAVN_BASE}/songs/${id}`)) as any;
-  return data?.data || data || null;
+  const data = (await fetchSafe(`${JIOSAAVN_BASE}/songs/${id}`, 1)) as any;
+  const res = data?.data || data;
+  if (res) return res;
+
+  const direct = await fetchDirect(
+    `${JIOSAAVN_DIRECT}?__call=song.getDetails&pids=${encodeURIComponent(id)}&_format=json&_marker=0&ctx=web6dot0`,
+    3800,
+  );
+  return direct?.songs?.[0] || direct?.[id] || null;
 }
 
 export async function getSongsDetailsBatch(ids: string[]): Promise<any[]> {
   if (ids.length === 0) return [];
-  const data = (await fetchSafe(`${JIOSAAVN_BASE}/songs?ids=${encodeURIComponent(ids.join(","))}`)) as any;
-  return data?.data || data || [];
+  const data = (await fetchSafe(`${JIOSAAVN_BASE}/songs?ids=${encodeURIComponent(ids.join(","))}`, 1)) as any;
+  const arr = data?.data || data;
+  if (Array.isArray(arr) && arr.length > 0) return arr;
+
+  const direct = await fetchDirect(
+    `${JIOSAAVN_DIRECT}?__call=song.getDetails&pids=${encodeURIComponent(ids.join(","))}&_format=json&_marker=0&ctx=web6dot0`,
+    3800,
+  );
+  return direct?.songs || [];
 }

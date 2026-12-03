@@ -43,7 +43,7 @@ import { EqBars } from "../ui/EqBars";
 import { ArtistLinks } from "../ui/ArtistLinks";
 
 const API =
-  import.meta.env.VITE_JIOSAAVN_API || "https://jiosaavn.rajputhemant.dev";
+  import.meta.env.VITE_JIOSAAVN_API || "https://saavn.sumit.co/api";
 
 interface NowPlayingViewProps {
   isOpen?: boolean;

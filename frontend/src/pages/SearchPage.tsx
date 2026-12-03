@@ -446,9 +446,13 @@ export function SearchPage() {
     refreshRecentSearches();
   }, [refreshRecentSearches]);
 
-  // Sync state with URL params
+  // Sync state with URL params (only when URL queryParam itself changes)
+  const prevQueryParamRef = useRef(queryParam);
   useEffect(() => {
-    if (queryParam && queryParam !== query) {
+    if (queryParam !== prevQueryParamRef.current) {
+      prevQueryParamRef.current = queryParam;
+      if (queryParam) setQuery(queryParam);
+    } else if (queryParam && !query) {
       setQuery(queryParam);
     }
     if (langParam !== selectedLang) {
@@ -554,10 +558,7 @@ export function SearchPage() {
 
   return (
     <div
-      className="min-h-screen pb-32 pt-mobile-search px-4 md:px-8 max-w-7xl mx-auto space-y-6 animate-fadeIn"
-      style={{
-        paddingTop: "max(2.85rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))",
-      }}
+      className="min-h-screen pb-32 pt-mobile-search px-3.5 sm:px-4 md:px-8 max-w-7xl mx-auto space-y-5 md:space-y-6 animate-fadeIn"
     >
       {/* ── Search Bar & Header ────────────────────────────────────────── */}
       <div className="relative" ref={searchContainerRef}>
@@ -627,7 +628,7 @@ export function SearchPage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.98, y: -4 }}
               transition={{ type: "spring", stiffness: 450, damping: 32 }}
-              className="absolute z-[100] left-0 right-0 top-full mt-2 bg-black/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] overflow-hidden max-h-[60vh] md:max-h-[420px] overflow-y-auto overscroll-contain"
+              className="absolute z-[100] left-0 right-0 top-full mt-2 bg-black/95 md:backdrop-blur-2xl border border-white/15 rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] overflow-hidden max-h-[60vh] md:max-h-[420px] overflow-y-auto overscroll-contain"
             >
               <div className="p-2 space-y-0.5">
                 {suggestions.map((item, idx) => (
@@ -810,8 +811,8 @@ export function SearchPage() {
         </div>
       )}
 
-      {/* 2. LOADING SKELETON STATE */}
-      {state === "loading" && (
+      {/* 2. LOADING SKELETON STATE (only when no existing results to keep visible) */}
+      {state === "loading" && !hasAnyResults && (
         <div className="space-y-6 animate-pulse pt-2">
           {/* Skeleton Section 1 */}
           <div className="space-y-3">
@@ -870,8 +871,8 @@ export function SearchPage() {
         </div>
       )}
 
-      {/* 3. HAS RESULTS STATE */}
-      {state === "results" && hasAnyResults && (
+      {/* 3. HAS RESULTS STATE (remains visible smoothly during refinements) */}
+      {(state === "results" || (state === "loading" && hasAnyResults)) && hasAnyResults && (
         <div className="space-y-8 animate-fadeIn">
           {/* ── ALL TAB ───────────────────────────────────────────────── */}
           {activeTab === "all" && (

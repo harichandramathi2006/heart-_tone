@@ -25,6 +25,7 @@ frontend/.env
 *.apk
 frontend/android/app/release/
 frontend/public/*.apk
+!frontend/public/HeartTone.apk
 
 # Desktop builds
 release/

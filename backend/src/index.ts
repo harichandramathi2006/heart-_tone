@@ -128,7 +128,7 @@ app.get("/health", (_req, res) => {
 app.get("/api/version", (_req, res) => {
   res.json({
     version: "5.1.2",
-    apk_url: "https://github.com/harichandramathi2006/heart-_tone/releases/download/v5.1.2/HeartTone.apk",
+    apk_url: "https://heart-tone-eta.vercel.app/HeartTone.apk",
     mandatory: false,
     changelog: [
       "New HeartTone glowing Heart launcher icon and branding",

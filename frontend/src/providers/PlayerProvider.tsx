@@ -40,6 +40,16 @@ interface PlayerContextType {
   };
 }
 
+const LIVE_BACKEND_URL = "https://heart-tone-l4h3.onrender.com";
+function getBackendUrl(): string {
+  const raw = import.meta.env.VITE_BACKEND_URL || "";
+  return (
+    isNative() && (!raw || raw.includes("localhost"))
+      ? LIVE_BACKEND_URL
+      : raw || LIVE_BACKEND_URL
+  ).replace(/\/$/, "");
+}
+
 const PlayerContext = createContext<PlayerContextType | null>(null);
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -78,9 +88,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const srcJustChangedRef = useRef(false);
   // Safety timer: clear srcJustChangedRef after a timeout so pause isn't blocked forever
   const srcChangedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Stall recovery: if audio stalls for >6s, re-fetch a fresh URL and retry
+  // Stall & error recovery: automatically fall back to lower bitrate / fresh backend stream URL
   const stallRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stallRecoveryAttemptsRef = useRef(0);
+  const errorRecoveryAttemptsRef = useRef(0);
+  const lastErrorSongIdRef = useRef<string | null>(null);
   // Separate flag for remote song changes so the song-sync effect doesn't echo them back.
   const isRemoteSongChangeRef = useRef(false);
 
@@ -216,29 +228,40 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         // Fallback: if no URL available (expired or missing), re-fetch from API
         if (
           !targetSrc &&
-          currentSong.id &&
-          !currentSong.id.startsWith("local_")
+          (currentSong.id || currentSong.name) &&
+          !currentSong.id?.startsWith("local_")
         ) {
           try {
-            const BACKEND = (
-              import.meta.env.VITE_BACKEND_URL || "http://localhost:4000"
-            ).replace(/\/$/, "");
+            const BACKEND = getBackendUrl();
+            const qs = new URLSearchParams({
+              id: currentSong.id || "",
+              title: currentSong.name || "",
+              artist: getArtists(currentSong) || "",
+            });
             const resp = await fetch(
-              `${BACKEND}/api/search/stream-url?id=${currentSong.id}`,
-              {
-                credentials: "include",
-              },
+              `${BACKEND}/api/search/stream-url?${qs.toString()}`,
+              { credentials: "include" },
             );
             if (resp.ok) {
               const data = await resp.json();
               if (data.streamUrl) {
                 targetSrc = data.streamUrl.replace(/&amp;/g, "&");
+              } else if (data.downloadUrl?.length) {
+                targetSrc = getBestAudioUrl(data.downloadUrl) || "";
               }
-              // Update the store with fresh downloadUrl for future plays
-              if (data.downloadUrl?.length) {
-                // Do not return here, let it fall through to actually play targetSrc!
-                // The effect won't re-fire because currentSong.id hasn't changed.
-                playSong({ ...currentSong, downloadUrl: data.downloadUrl });
+              // Hydrate downloadUrl cleanly without re-triggering playSong reset
+              if (data.downloadUrl?.length || data.streamUrl) {
+                usePlayerStore.setState((s) =>
+                  s.currentSong?.id === currentSong.id
+                    ? {
+                        currentSong: {
+                          ...s.currentSong,
+                          ...(data.streamUrl ? { streamUrl: data.streamUrl } : {}),
+                          ...(data.downloadUrl?.length ? { downloadUrl: data.downloadUrl } : {}),
+                        },
+                      }
+                    : {},
+                );
               }
             }
           } catch (e) {
@@ -490,11 +513,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       stallRecoveryAttemptsRef.current++;
 
       try {
-        const BACKEND = (import.meta.env.VITE_BACKEND_URL || "http://localhost:4000").replace(/\/$/, "");
-        const resp = await fetch(`${BACKEND}/api/search/stream-url?id=${song.id}`, { credentials: "include" });
+        const BACKEND = getBackendUrl();
+        const qs = new URLSearchParams({
+          id: song.id || "",
+          title: song.name || "",
+          artist: getArtists(song) || "",
+        });
+        const resp = await fetch(`${BACKEND}/api/search/stream-url?${qs.toString()}`, { credentials: "include" });
         if (resp.ok) {
           const data = await resp.json();
-          const freshUrl = (data.streamUrl || "").replace(/&amp;/g, "&");
+          const freshUrl = (data.streamUrl || getBestAudioUrl(data.downloadUrl) || "").replace(/&amp;/g, "&");
           if (freshUrl && freshUrl !== audioRef.current.src) {
             const savedTime = audioRef.current.currentTime;
             srcJustChangedRef.current = true;
@@ -634,10 +662,77 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  const handleError = () => {
-    console.error("[AudioEngine] Playback error for:", currentSong?.name);
-    analytics.logError(`Playback error for ${currentSong?.name || "Unknown"}`, false, {
-      song_id: currentSong?.id,
+  const handleError = async () => {
+    const song = usePlayerStore.getState().currentSong;
+    const songId = song?.id || null;
+    if (lastErrorSongIdRef.current !== songId) {
+      lastErrorSongIdRef.current = songId;
+      errorRecoveryAttemptsRef.current = 0;
+    }
+
+    // Attempt seamless recovery (lower bitrate fallback or fresh backend decrypted URL)
+    if (
+      song &&
+      !song._isOffline &&
+      !songId?.startsWith("local_") &&
+      errorRecoveryAttemptsRef.current < 2 &&
+      audioRef.current
+    ) {
+      errorRecoveryAttemptsRef.current++;
+      const currentSrc = audioRef.current.src || "";
+
+      // Step 1: Try next lower quality URL in downloadUrl array (e.g. 160kbps -> 96kbps)
+      const candidates = (song.downloadUrl || [])
+        .map((d: any) => String(d?.url || d?.link || "").replace(/&amp;/g, "&"))
+        .filter((u: string) => u.startsWith("http") && u !== currentSrc);
+
+      if (errorRecoveryAttemptsRef.current === 1 && candidates.length > 0) {
+        srcJustChangedRef.current = true;
+        audioRef.current.removeAttribute("crossOrigin");
+        audioRef.current.src = candidates[candidates.length > 1 ? 1 : 0];
+        audioRef.current.play().catch(() => {});
+        return;
+      }
+
+      // Step 2: Re-resolve fresh CDN URL from backend (Direct JioSaavn + DES decrypt + mirror fallback)
+      try {
+        const BACKEND = getBackendUrl();
+        const qs = new URLSearchParams({
+          id: song.id || "",
+          title: song.name || "",
+          artist: getArtists(song) || "",
+        });
+        const resp = await fetch(`${BACKEND}/api/search/stream-url?${qs.toString()}`, {
+          credentials: "include",
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          const freshUrl = String(data.streamUrl || getBestAudioUrl(data.downloadUrl) || "").replace(/&amp;/g, "&");
+          if (freshUrl && freshUrl !== currentSrc && usePlayerStore.getState().currentSong?.id === songId) {
+            srcJustChangedRef.current = true;
+            audioRef.current.removeAttribute("crossOrigin");
+            audioRef.current.src = freshUrl;
+            audioRef.current.play().catch(() => {});
+            usePlayerStore.setState((s) =>
+              s.currentSong?.id === songId
+                ? {
+                    currentSong: {
+                      ...s.currentSong,
+                      streamUrl: freshUrl,
+                      ...(data.downloadUrl?.length ? { downloadUrl: data.downloadUrl } : {}),
+                    },
+                  }
+                : {},
+            );
+            return;
+          }
+        }
+      } catch {}
+    }
+
+    console.error("[AudioEngine] Playback error for:", song?.name);
+    analytics.logError(`Playback error for ${song?.name || "Unknown"}`, false, {
+      song_id: song?.id,
     });
     setIsPlaying(false);
     // Auto-skip on error after 2s delay

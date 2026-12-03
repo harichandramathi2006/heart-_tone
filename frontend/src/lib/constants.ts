@@ -1,6 +1,6 @@
 import packageJson from "../../package.json";
 
-export const API = "https://jiosaavn.rajputhemant.dev";
+export const API = "https://saavn.sumit.co/api";
 
 export const APK_DOWNLOAD_URL = "/HeartTone.apk";
 export const GITHUB_REPO_URL = "https://github.com/itsarunkumarx";

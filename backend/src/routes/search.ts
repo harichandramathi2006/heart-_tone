@@ -39,6 +39,28 @@ import { recordSearchClick, recordPlaybackTelemetry } from "../services/telemetr
 
 const router = Router();
 
+// Fast in-memory LRU cache for repeat search queries (survives even if Redis is offline)
+const searchMemoryCache = new Map<string, { data: any; expiresAt: number }>();
+const SEARCH_MEM_TTL_MS = 3 * 60 * 1000;
+
+function getSearchMemCache(key: string) {
+  const hit = searchMemoryCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    searchMemoryCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function setSearchMemCache(key: string, data: any) {
+  if (searchMemoryCache.size > 250) {
+    const firstKeys = Array.from(searchMemoryCache.keys()).slice(0, 50);
+    for (const k of firstKeys) searchMemoryCache.delete(k);
+  }
+  searchMemoryCache.set(key, { data, expiresAt: Date.now() + SEARCH_MEM_TTL_MS });
+}
+
 router.get("/", softAuth, async (req: SoftAuthRequest, res: Response): Promise<void> => {
   const q = String(req.query.q || "").trim();
   const lang = String(req.query.lang || "").toLowerCase();
@@ -84,11 +106,23 @@ router.get("/", softAuth, async (req: SoftAuthRequest, res: Response): Promise<v
     };
   }
 
-  const cacheKey = `search:v9:${q.toLowerCase()}:${lang}:${preferredLangsList.join("-")}:${userId || "guest"}`;
+  const cacheKey = `search:v10:${q.toLowerCase()}:${lang}:${preferredLangsList.join("-")}:${userId || "guest"}`;
+  const memCached = getSearchMemCache(cacheKey);
+  if (memCached) {
+    const out = { ...memCached };
+    if (Array.isArray(out.songs) && out.songs.length > limit) {
+      out.songs = out.songs.slice(0, limit);
+      out.total = out.songs.length;
+    }
+    res.json(out);
+    return;
+  }
+
   try {
     const hit = await redisGet(cacheKey);
     if (hit) {
       const cached = JSON.parse(hit);
+      setSearchMemCache(cacheKey, cached);
       if (Array.isArray(cached.songs) && cached.songs.length > limit) {
         cached.songs = cached.songs.slice(0, limit);
         cached.total = cached.songs.length;
@@ -109,13 +143,8 @@ router.get("/", softAuth, async (req: SoftAuthRequest, res: Response): Promise<v
 
   markUserQueryStart();
   try {
-    // Phase 0: Inject pinned songs for known queries ───────────────
+    // Phase 0 + Phase 1 in parallel: pinned songs + hybrid + regional + albums + artists + playlists
     const pinnedIds = getKnownSongIds(q);
-    const pinnedSongs = pinnedIds.length
-      ? await fetchSongsByIds(pinnedIds)
-      : [];
-
-    // Phase 1: parallel deep recall across hybrid + regional + albums + artists
     const albumQueries = [q];
     if (targetLang && !q.toLowerCase().includes(targetLang.toLowerCase())) {
       albumQueries.unshift(`${targetLang} ${q}`);
@@ -124,19 +153,22 @@ router.get("/", softAuth, async (req: SoftAuthRequest, res: Response): Promise<v
       albumQueries.push(`${targetLang ? targetLang + " " : ""}${detectedEra.era} hits`);
     }
 
-    const [hybridRes, fallbackRes, allRes, artistRes, directAlbumRes, playlistRes] =
+    const [pinnedRes, hybridRes, fallbackRes, allRes, artistRes, directAlbumRes, playlistRes] =
       await Promise.allSettled([
+        pinnedIds.length ? fetchSongsByIds(pinnedIds) : Promise.resolve([]),
         searchSongsHybrid(primaryQuery, 50, knownArtist),
         Promise.allSettled(
-          fallbackQueries.slice(0, 4).map((fq) => searchSongs(fq, 35)),
+          fallbackQueries.slice(0, 3).map((fq) => searchSongs(fq, 30)),
         ),
         searchAll(q),
         searchArtists(q, 8),
         Promise.allSettled(
-          albumQueries.map((aq) => searchAlbums(aq, 35)),
+          albumQueries.slice(0, 2).map((aq) => searchAlbums(aq, 30)),
         ),
         searchPlaylists(q, 8),
       ]);
+
+    const pinnedSongs = pinnedRes.status === "fulfilled" ? pinnedRes.value : [];
 
     const rawSongs: any[] = [];
     const seenIds = new Set<string>();
@@ -492,6 +524,7 @@ router.get("/", softAuth, async (req: SoftAuthRequest, res: Response): Promise<v
     // Smart TTL: short queries cached longer (popular), long tail shorter
     const wordCount = q.trim().split(/\s+/).length;
     const ttl = wordCount <= 2 ? 3600 : wordCount >= 5 ? 180 : 600;
+    setSearchMemCache(cacheKey, result);
     await redisSet(cacheKey, JSON.stringify(result), ttl).catch(() => {});
     res.json({ ...result, songs, total: songs.length });
   } finally {
@@ -648,10 +681,19 @@ router.get("/suggestions", async (req: any, res: Response): Promise<void> => {
 });
 
 router.get("/stream-url", async (req: any, res: Response) => {
-  const { id } = req.query;
-  if (!id) return res.status(400).json({ error: "ID required" });
+  const { id, title, artist } = req.query;
+  if (!id && !title) return res.status(400).json({ error: "ID or title required" });
   try {
-    const song = await fetchSongById(id as string);
+    let song = id ? await fetchSongById(String(id)) : null;
+
+    // Fallback: if ID lookup failed or lacked a playable stream, resolve by title + artist
+    if ((!song || !song.streamUrl) && title) {
+      const q = `${String(title)} ${artist ? String(artist) : ""}`.trim();
+      const matches = await searchSongsHybrid(q, 5, artist ? String(artist) : null);
+      const playable = matches.find((m) => Boolean(m.streamUrl || m.downloadUrl?.length));
+      if (playable) song = playable;
+    }
+
     if (!song) return res.status(404).json({ error: "Song not found" });
     res.json({
       streamUrl: song.streamUrl,

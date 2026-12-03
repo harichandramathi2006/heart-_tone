@@ -1,6 +1,6 @@
 {
   "version": "5.1.2",
-  "apk_url": "/HeartTone.apk",
+  "apk_url": "https://heart-tone-eta.vercel.app/HeartTone.apk",
   "mandatory": false,
   "changelog": [
     "New HeartTone glowing Heart launcher icon and branding",
