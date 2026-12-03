@@ -341,7 +341,7 @@ export default function LoginPage() {
   if (isLoading) {
     return (
       <div
-        className="h-screen w-screen bg-sp-black flex items-center justify-center"
+        className="h-[100dvh] w-full bg-sp-black flex items-center justify-center"
         style={{
           paddingTop: "env(safe-area-inset-top,0px)",
           paddingBottom: "env(safe-area-inset-bottom,0px)",

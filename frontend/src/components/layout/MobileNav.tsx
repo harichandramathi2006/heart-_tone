@@ -19,8 +19,9 @@ export const MobileNav = () => {
 
   return (
     <nav
-      className="fixed bottom-2 left-3 right-3 h-[3.75rem] md:hidden z-50 flex items-center justify-around select-none rounded-2xl glass-heavy"
+      className="fixed left-3 right-3 h-[3.75rem] md:hidden z-50 flex items-center justify-around select-none rounded-2xl glass-heavy"
       style={{
+        bottom: "calc(0.5rem + env(safe-area-inset-bottom, 0px))",
         boxShadow:
           "0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.04)",
       }}

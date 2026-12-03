@@ -46,24 +46,30 @@ const pulseAnimations = {
   ring2: { scale: [1, 2.2], opacity: [0.2, 0] },
 };
 
-// ── Animated background (GPU-optimized) ─────────────────────────────
+// ── Ambient background (static radial gradients on mobile for 60/120 FPS, animated glow on desktop) ──
 const SoulLinkBG = React.memo(() => (
   <div className="fixed inset-0 overflow-hidden pointer-events-none">
-    <div className="absolute inset-0 bg-[#060608]" />
+    <div
+      className="absolute inset-0"
+      style={{
+        background:
+          "radial-gradient(circle at 20% 10%, rgba(255,42,95,0.12) 0%, transparent 45%), radial-gradient(circle at 85% 85%, rgba(99,102,241,0.1) 0%, transparent 45%), #060608",
+      }}
+    />
     <motion.div
       animate={bgAnimations.ring1}
       transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-      className="absolute top-[-20%] left-[-10%] w-[60%] h-[60%] rounded-full bg-sp-green/20 blur-[60px] md:blur-[100px] transform-gpu"
+      className="hidden md:block absolute top-[-20%] left-[-10%] w-[60%] h-[60%] rounded-full bg-sp-green/20 blur-[100px] transform-gpu"
     />
     <motion.div
       animate={bgAnimations.ring2}
       transition={{ duration: 10, repeat: Infinity, ease: "easeInOut", delay: 2 }}
-      className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] rounded-full bg-indigo-500/15 blur-[60px] md:blur-[100px] transform-gpu"
+      className="hidden md:block absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] rounded-full bg-indigo-500/15 blur-[100px] transform-gpu"
     />
     <motion.div
       animate={bgAnimations.ring3}
       transition={{ duration: 12, repeat: Infinity, ease: "easeInOut", delay: 4 }}
-      className="absolute top-[30%] right-[20%] w-[30%] h-[30%] rounded-full bg-purple-500/15 blur-[50px] md:blur-[80px] transform-gpu"
+      className="hidden md:block absolute top-[30%] right-[20%] w-[30%] h-[30%] rounded-full bg-purple-500/15 blur-[80px] transform-gpu"
     />
   </div>
 ));
@@ -737,9 +743,9 @@ export default function SoulLinkPage() {
 
         <div className="relative z-10 w-full max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col">
           {/* Top Session Header Bar - Fully responsive, clean flow, never overlapping */}
-          <header className="flex items-center justify-between gap-3 mb-5 sm:mb-6 bg-white/[0.02] border border-white/[0.05] backdrop-blur-xl px-4 py-3 rounded-2xl w-full">
+          <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-4 sm:mb-6 bg-[#101014]/95 md:bg-white/[0.02] border border-white/[0.05] md:backdrop-blur-xl px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl w-full">
             {/* Left: Back + Session Title */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 onClick={() => navigate("/")}
                 className="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition-all flex items-center justify-center border border-white/[0.06] text-white/70 hover:text-white flex-shrink-0"
@@ -747,21 +753,21 @@ export default function SoulLinkPage() {
               >
                 <ArrowLeft size={16} />
               </button>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-white tracking-tight">HeartLink</span>
-                <span className="text-[11px] font-mono font-bold bg-sp-green/10 text-sp-green px-2.5 py-0.5 rounded-full border border-sp-green/20">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <span className="text-xs sm:text-sm font-bold text-white tracking-tight hidden min-[360px]:inline">HeartLink</span>
+                <span className="text-[11px] font-mono font-bold bg-sp-green/10 text-sp-green px-2 sm:px-2.5 py-0.5 rounded-full border border-sp-green/20">
                   {roomCode}
                 </span>
               </div>
             </div>
 
             {/* Center Status Badge */}
-            <div className="flex items-center gap-2 bg-black/40 border border-white/[0.06] px-3.5 py-1.5 rounded-full">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-black/40 border border-white/[0.06] px-2.5 sm:px-3.5 py-1.5 rounded-full min-w-0">
               <StatusPulse
                 connected={socketConnected && partnerConnected}
                 warning={socketConnected && !partnerConnected}
               />
-              <span className="text-xs font-medium text-white/70 truncate max-w-[140px] sm:max-w-none">
+              <span className="text-[11px] sm:text-xs font-medium text-white/70 truncate max-w-[115px] sm:max-w-none">
                 {!socketConnected
                   ? "Connecting..."
                   : partnerConnected

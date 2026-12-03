@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, memo } from "react";
 import {
   Play,
   Pause,
@@ -48,7 +48,104 @@ const VolumeIcon = ({ volume }: { volume: number }) => {
   return <Volume2 size={15} />;
 };
 
-export const PlayerBar = ({
+// Isolated leaf subscribers so 4x/sec currentTime ticks only repaint progress bars, never PlayerBar itself
+const MobileSeekLine = ({
+  propCurrentTime,
+  propDuration,
+  hasSong,
+  onSeek,
+  onSeekStart,
+  onSeekEnd,
+}: {
+  propCurrentTime?: number;
+  propDuration?: number;
+  hasSong: boolean;
+  onSeek: (v: number) => void;
+  onSeekStart: () => void;
+  onSeekEnd: () => void;
+}) => {
+  const storeCurrentTime = usePlayerStore((s) => s.currentTime);
+  const storeDuration = usePlayerStore((s) => s.duration);
+  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storeCurrentTime;
+  const duration = propDuration !== undefined ? propDuration : storeDuration;
+  const progress = duration ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
+
+  return (
+    <div className="md:hidden w-full h-1.5 bg-white/[0.1] relative">
+      <div
+        className="absolute inset-y-0 left-0 bg-sp-green rounded-r-full transition-[width] duration-150 ease-linear"
+        style={{ width: `${progress * 100}%` }}
+      >
+        <span className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,42,95,0.8)]" />
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={duration || 0}
+        step="any"
+        value={currentTime}
+        onChange={(e) => onSeek(+e.target.value)}
+        onPointerDown={onSeekStart}
+        onPointerUp={onSeekEnd}
+        disabled={!hasSong}
+        aria-label="Seek song position"
+        className="absolute -top-2.5 left-0 w-full h-6 opacity-0 cursor-pointer disabled:cursor-default z-10"
+        style={{ margin: 0, padding: 0 }}
+      />
+    </div>
+  );
+};
+
+const DesktopSeekRow = ({
+  propCurrentTime,
+  propDuration,
+  hasSong,
+  onSeek,
+  onSeekStart,
+  onSeekEnd,
+}: {
+  propCurrentTime?: number;
+  propDuration?: number;
+  hasSong: boolean;
+  onSeek: (v: number) => void;
+  onSeekStart: () => void;
+  onSeekEnd: () => void;
+}) => {
+  const storeCurrentTime = usePlayerStore((s) => s.currentTime);
+  const storeDuration = usePlayerStore((s) => s.duration);
+  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storeCurrentTime;
+  const duration = propDuration !== undefined ? propDuration : storeDuration;
+
+  return (
+    <div className="flex items-center gap-2 w-full">
+      <span className="text-[10px] text-sp-sub w-8 text-right tabular-nums">
+        {fmt(currentTime)}
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={duration || 0}
+        step="any"
+        value={currentTime}
+        onChange={(e) => onSeek(+e.target.value)}
+        onPointerDown={onSeekStart}
+        onPointerUp={onSeekEnd}
+        disabled={!hasSong}
+        className="progress-bar flex-1 h-1 rounded-full cursor-pointer disabled:cursor-default"
+        style={
+          {
+            "--progress": `${duration ? currentTime / duration : 0}`,
+          } as React.CSSProperties
+        }
+      />
+      <span className="text-[10px] text-sp-sub w-8 tabular-nums">
+        {fmt(duration)}
+      </span>
+    </div>
+  );
+};
+
+export const PlayerBar = memo(({
   currentSong,
   isPlaying,
   currentTime: propCurrentTime,
@@ -71,12 +168,7 @@ export const PlayerBar = ({
   onToggleQueue,
   queueOpen,
 }: PlayerBarProps) => {
-  const storeCurrentTime = usePlayerStore((s) => s.currentTime);
-  const storeDuration = usePlayerStore((s) => s.duration);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
-  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storeCurrentTime;
-  const duration = propDuration !== undefined ? propDuration : storeDuration;
-  const progress = duration ? currentTime / duration : 0;
   const volPct = Math.round(volume * 100);
   const img = currentSong
     ? bestImg(currentSong.image, "50x50") || FALLBACK_IMG
@@ -104,31 +196,16 @@ export const PlayerBar = ({
   if (!currentSong) return null;
 
   return (
-    <div className="fixed bottom-[4.5rem] md:bottom-0 left-0 right-0 z-40 select-none">
-      {/* ── Mobile progress bar (easy touch-scrubbing playing line) ── */}
-      <div className="md:hidden w-full h-1.5 bg-white/[0.1] relative">
-        <div
-          className="absolute inset-y-0 left-0 bg-sp-green rounded-r-full transition-[width] duration-150 ease-linear"
-          style={{ width: `${progress * 100}%` }}
-        >
-          <span className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,42,95,0.8)]" />
-        </div>
-        {/* Touch-friendly invisible seek area */}
-        <input
-          type="range"
-          min={0}
-          max={duration || 0}
-          step="any"
-          value={currentTime}
-          onChange={(e) => onSeek(+e.target.value)}
-          onPointerDown={onSeekStart}
-          onPointerUp={onSeekEnd}
-          disabled={!currentSong}
-          aria-label="Seek song position"
-          className="absolute -top-2.5 left-0 w-full h-6 opacity-0 cursor-pointer disabled:cursor-default z-10"
-          style={{ margin: 0, padding: 0 }}
-        />
-      </div>
+    <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 left-0 right-0 z-40 select-none">
+      {/* ── Mobile progress bar (isolated 4Hz updater) ── */}
+      <MobileSeekLine
+        propCurrentTime={propCurrentTime}
+        propDuration={propDuration}
+        hasSong={!!currentSong}
+        onSeek={onSeek}
+        onSeekStart={onSeekStart}
+        onSeekEnd={onSeekEnd}
+      />
 
       {/* ── Bar content ────────────────────────────────────── */}
       <div
@@ -210,11 +287,10 @@ export const PlayerBar = ({
             {/* Volume popup — vertical slider */}
             {showMobileVol && (
               <div
-                className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-4 rounded-2xl flex flex-col items-center gap-2"
+                className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-4 rounded-2xl flex flex-col items-center gap-2 md:backdrop-blur-2xl"
                 style={{
-                  background: "rgba(18,18,18,0.95)",
+                  background: "rgba(18,18,22,0.97)",
                   border: "1px solid rgba(255,255,255,0.08)",
-                  backdropFilter: "blur(24px)",
                   boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
                 }}
               >
@@ -333,31 +409,14 @@ export const PlayerBar = ({
               {repeat === "one" ? <Repeat1 size={16} /> : <Repeat size={16} />}
             </button>
           </div>
-          <div className="flex items-center gap-2 w-full">
-            <span className="text-[10px] text-sp-sub w-8 text-right tabular-nums">
-              {fmt(currentTime)}
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step="any"
-              value={currentTime}
-              onChange={(e) => onSeek(+e.target.value)}
-              onPointerDown={onSeekStart}
-              onPointerUp={onSeekEnd}
-              disabled={!currentSong}
-              className="progress-bar flex-1 h-1 rounded-full cursor-pointer disabled:cursor-default"
-              style={
-                {
-                  "--progress": `${duration ? currentTime / duration : 0}`,
-                } as React.CSSProperties
-              }
-            />
-            <span className="text-[10px] text-sp-sub w-8 tabular-nums">
-              {fmt(duration)}
-            </span>
-          </div>
+          <DesktopSeekRow
+            propCurrentTime={propCurrentTime}
+            propDuration={propDuration}
+            hasSong={!!currentSong}
+            onSeek={onSeek}
+            onSeekStart={onSeekStart}
+            onSeekEnd={onSeekEnd}
+          />
         </div>
 
         {/* Right: volume (desktop) */}
@@ -398,4 +457,5 @@ export const PlayerBar = ({
       </div>
     </div>
   );
-};
+});
+PlayerBar.displayName = "PlayerBar";

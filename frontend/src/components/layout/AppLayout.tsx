@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence } from "framer-motion";
 import { Search, Music2, Heart, ChevronLeft, WifiOff, Download } from "lucide-react";
@@ -8,14 +8,32 @@ import { useQueueStore } from "../../store/queueStore";
 import { useUIStore } from "../../store/uiStore";
 import { Sidebar } from "./Sidebar";
 import { MobileNav } from "./MobileNav";
-import { PlayerBar, NowPlayingView, QueuePanel } from "../player";
+import { PlayerBar } from "../player";
 import { AuthGateModal } from "../ui/AuthGateModal";
-import { ContextMenu } from "../ui/ContextMenu";
-import { AIPlaylistModal } from "../ui/AIPlaylistModal";
-import { AnnouncementModal } from "../ui/AnnouncementModal";
-import { AnnouncementPanel } from "../ui/AnnouncementPanel";
-import { UpdatePopup } from "../UpdatePopup";
 import { checkForUpdate, UpdateInfo } from "../../utils/updateChecker";
+
+// Lazy-load heavy overlays so initial AppLayout parse & paint stays super fast on mobile
+const NowPlayingView = lazy(() =>
+  import("../player/NowPlayingView").then((m) => ({ default: m.NowPlayingView })),
+);
+const QueuePanel = lazy(() =>
+  import("../player/QueuePanel").then((m) => ({ default: m.QueuePanel })),
+);
+const ContextMenu = lazy(() =>
+  import("../ui/ContextMenu").then((m) => ({ default: m.ContextMenu })),
+);
+const AIPlaylistModal = lazy(() =>
+  import("../ui/AIPlaylistModal").then((m) => ({ default: m.AIPlaylistModal })),
+);
+const AnnouncementModal = lazy(() =>
+  import("../ui/AnnouncementModal").then((m) => ({ default: m.AnnouncementModal })),
+);
+const AnnouncementPanel = lazy(() =>
+  import("../ui/AnnouncementPanel").then((m) => ({ default: m.AnnouncementPanel })),
+);
+const UpdatePopup = lazy(() =>
+  import("../UpdatePopup").then((m) => ({ default: m.UpdatePopup })),
+);
 import { AppContext } from "../../context/AppContext";
 import { useAuthGate } from "../../hooks/useAuthGate";
 import { useLikedSongs } from "../../hooks";
@@ -70,30 +88,35 @@ export function AppLayout() {
 
   const { handleSeek } = usePlayer();
 
-  const {
-    currentSong,
-    isPlaying,
-    volume,
-    isShuffle,
-    repeatMode,
-    duration,
-    togglePlay,
-    setVolume,
-    toggleShuffle,
-    cycleRepeat,
-    playSong,
-    seekTo,
-    pause,
-    setPlayerExpanded,
-  } = usePlayerStore();
+  // Fine-grained selectors so AppLayout NEVER re-renders on currentTime (4x/sec)
+  const currentSong = usePlayerStore((s) => s.currentSong);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const volume = usePlayerStore((s) => s.volume);
+  const isShuffle = usePlayerStore((s) => s.isShuffle);
+  const repeatMode = usePlayerStore((s) => s.repeatMode);
+  const duration = usePlayerStore((s) => s.duration);
+  const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const setVolume = usePlayerStore((s) => s.setVolume);
+  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+  const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
+  const playSong = usePlayerStore((s) => s.playSong);
+  const pause = usePlayerStore((s) => s.pause);
+  const setPlayerExpanded = usePlayerStore((s) => s.setPlayerExpanded);
 
   // Sync local npOpen to store isPlayerExpanded
   useEffect(() => {
     setPlayerExpanded(npOpen);
   }, [npOpen, setPlayerExpanded]);
 
-  const { queue, queueIndex, next, prev, move, remove, shuffle, setQueue, addLast } =
-    useQueueStore();
+  const queue = useQueueStore((s) => s.queue);
+  const queueIndex = useQueueStore((s) => s.queueIndex);
+  const next = useQueueStore((s) => s.next);
+  const prev = useQueueStore((s) => s.prev);
+  const move = useQueueStore((s) => s.move);
+  const remove = useQueueStore((s) => s.remove);
+  const shuffle = useQueueStore((s) => s.shuffle);
+  const setQueue = useQueueStore((s) => s.setQueue);
+  const addLast = useQueueStore((s) => s.addLast);
 
   const [likedSongs, toggleLike, setAllLiked] = useLikedSongs(isAuthenticated);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
@@ -217,7 +240,7 @@ export function AppLayout() {
 
   return (
     <AppContext.Provider value={appContextValue}>
-      <div className="flex h-screen bg-sp-black overflow-hidden font-sans">
+      <div className="flex h-[100dvh] bg-sp-black overflow-hidden font-sans">
         <AuthGateModal />
         <Sidebar />
 
@@ -229,7 +252,7 @@ export function AppLayout() {
           {/* Top Header */}
           {!isSearchPage && (
             <header
-              className="pt-mobile-header flex-shrink-0 flex items-center gap-3 px-3.5 sm:px-6 pb-2.5 md:pb-3 sticky top-0 z-20 bg-[#08080a]/95 md:backdrop-blur-xl border-b border-white/[0.04]"
+              className="pt-mobile-header flex-shrink-0 flex items-center gap-2 sm:gap-3 px-3 sm:px-6 pb-2.5 md:pb-3 sticky top-0 z-20 bg-[#08080a]/95 md:backdrop-blur-xl border-b border-white/[0.04]"
             >
               <button
                 onClick={() => navigate("/")}
@@ -238,7 +261,7 @@ export function AppLayout() {
                 <div className="w-8 h-8 rounded-xl overflow-hidden flex items-center justify-center shadow-lg shadow-pink-500/20 border border-white/[0.08] bg-black flex-shrink-0">
                   <img src="/icon.png" alt="HeartTone" className="w-full h-full object-cover" />
                 </div>
-                <span className="text-base sm:text-lg font-bold text-white tracking-tight flex-shrink-0">
+                <span className="hidden min-[360px]:inline text-base sm:text-lg font-bold text-white tracking-tight flex-shrink-0">
                   HeartTone
                 </span>
               </button>
@@ -282,7 +305,7 @@ export function AppLayout() {
 
           {/* Main Content */}
           <main
-            className={`flex-1 overflow-y-auto smooth-scroll ${!isSearchPage ? "px-4 md:px-8 pb-48 md:pb-24" : ""}`}
+            className={`flex-1 overflow-y-auto smooth-scroll ${!isSearchPage ? "px-4 md:px-8 pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))] md:pb-24" : ""}`}
             style={{
               WebkitOverflowScrolling: "touch",
               overscrollBehaviorY: "contain",
@@ -292,65 +315,63 @@ export function AppLayout() {
           </main>
 
           {/* ── Offline Overlay — covers content, NOT PlayerBar/MobileNav ── */}
-          <div
-            className={`absolute inset-0 z-30 bg-sp-black/95 backdrop-blur-xl flex flex-col items-center justify-center gap-5 px-6 transition-all duration-500 ${
-              showOfflineOverlay
-                ? "opacity-100 pointer-events-auto"
-                : "opacity-0 pointer-events-none"
-            }`}
-          >
-            {/* Pulse ring */}
-            <div className="relative">
-              <div
-                className="absolute inset-0 rounded-full bg-white/5 animate-ping"
-                style={{ animationDuration: "3s" }}
-              />
-              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/[0.04] border border-white/[0.06] flex items-center justify-center">
-                <WifiOff className="w-8 h-8 sm:w-10 sm:h-10 text-white/30" />
+          {showOfflineOverlay && (
+            <div className="absolute inset-0 z-30 bg-sp-black/95 md:backdrop-blur-xl flex flex-col items-center justify-center gap-5 px-6 animate-fadeIn">
+              {/* Pulse ring */}
+              <div className="relative">
+                <div
+                  className="absolute inset-0 rounded-full bg-white/5 animate-ping"
+                  style={{ animationDuration: "3s" }}
+                />
+                <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/[0.04] border border-white/[0.06] flex items-center justify-center">
+                  <WifiOff className="w-8 h-8 sm:w-10 sm:h-10 text-white/30" />
+                </div>
               </div>
-            </div>
 
-            <div className="text-center">
-              <h2 className="text-xl sm:text-2xl font-bold text-white">
-                You're Offline
-              </h2>
-              <p className="text-xs sm:text-sm text-white/40 mt-2 max-w-xs mx-auto leading-relaxed">
-                No worries — your downloaded songs are still available
+              <div className="text-center">
+                <h2 className="text-xl sm:text-2xl font-bold text-white">
+                  You're Offline
+                </h2>
+                <p className="text-xs sm:text-sm text-white/40 mt-2 max-w-xs mx-auto leading-relaxed">
+                  No worries — your downloaded songs are still available
+                </p>
+              </div>
+
+              <button
+                onClick={() => navigate("/downloads")}
+                className="flex items-center gap-2.5 px-6 py-3 rounded-full bg-sp-green text-black font-bold text-sm hover:scale-105 active:scale-95 transition-all duration-200 shadow-lg shadow-sp-green/20"
+              >
+                <Download size={18} strokeWidth={2.5} />
+                Go to Downloads
+              </button>
+
+              <p className="text-[10px] text-white/20 mt-2">
+                Player controls still work below ↓
               </p>
             </div>
-
-            <button
-              onClick={() => navigate("/downloads")}
-              className="flex items-center gap-2.5 px-6 py-3 rounded-full bg-sp-green text-black font-bold text-sm hover:scale-105 active:scale-95 transition-all duration-200 shadow-lg shadow-sp-green/20"
-            >
-              <Download size={18} strokeWidth={2.5} />
-              Go to Downloads
-            </button>
-
-            <p className="text-[10px] text-white/20 mt-2">
-              Player controls still work below ↓
-            </p>
-          </div>
+          )}
         </div>
 
         {/* Overlays & Player */}
-        {queueOpen && currentSong && (
-          <QueuePanel
-            queue={queue}
-            queueIndex={queueIndex}
-            currentSong={currentSong}
-            onClose={() => setQueueOpen(false)}
-            onJump={(idx) => {
-              const s = queue[idx];
-              if (s) {
-                setQueue(queue, idx);
-                playSong(s);
-              }
-            }}
-            onMove={move}
-            onRemove={remove}
-          />
-        )}
+        <Suspense fallback={null}>
+          {queueOpen && currentSong && (
+            <QueuePanel
+              queue={queue}
+              queueIndex={queueIndex}
+              currentSong={currentSong}
+              onClose={() => setQueueOpen(false)}
+              onJump={(idx) => {
+                const s = queue[idx];
+                if (s) {
+                  setQueue(queue, idx);
+                  playSong(s);
+                }
+              }}
+              onMove={move}
+              onRemove={remove}
+            />
+          )}
+        </Suspense>
 
         <PlayerBar
           currentSong={currentSong}
@@ -378,64 +399,68 @@ export function AppLayout() {
           queueOpen={queueOpen}
         />
 
-        <AnimatePresence>
-          {currentSong && npOpen && (
-            <NowPlayingView
-              isOpen={npOpen}
-              onOpen={() => setNpOpen(true)}
-              currentSong={currentSong}
-              isPlaying={isPlaying}
-              duration={duration}
-              volume={volume}
-              shuffle={isShuffle}
-              repeat={repeatMode}
-              liked={!!likedSongs[currentSong.id]}
-              onClose={() => setNpOpen(false)}
-              onPlayPause={togglePlay}
-              onSeek={handleSeek}
-              onSeekStart={() => {}}
-              onSeekEnd={() => {}}
-              onVolume={setVolume}
-              onPrev={() => {
-                const p = prev();
-                if (p) playSong(p);
-              }}
-              onNext={handleNext}
-              onShuffle={toggleShuffle}
-              onRepeat={cycleRepeat}
-              onLike={handleLike}
-              onPlaySong={(song) => playSong(song)}
-              queue={queue}
-              queueIndex={queueIndex}
-              onJump={(idx) => {
-                const s = queue[idx];
-                if (s) {
-                  setQueue(queue, idx);
-                  playSong(s);
-                }
-              }}
-              onMove={move}
-              onRemove={remove}
-              onShuffleQueue={shuffle}
-            />
-          )}
-        </AnimatePresence>
+        <Suspense fallback={null}>
+          <AnimatePresence>
+            {currentSong && npOpen && (
+              <NowPlayingView
+                isOpen={npOpen}
+                onOpen={() => setNpOpen(true)}
+                currentSong={currentSong}
+                isPlaying={isPlaying}
+                duration={duration}
+                volume={volume}
+                shuffle={isShuffle}
+                repeat={repeatMode}
+                liked={!!likedSongs[currentSong.id]}
+                onClose={() => setNpOpen(false)}
+                onPlayPause={togglePlay}
+                onSeek={handleSeek}
+                onSeekStart={() => {}}
+                onSeekEnd={() => {}}
+                onVolume={setVolume}
+                onPrev={() => {
+                  const p = prev();
+                  if (p) playSong(p);
+                }}
+                onNext={handleNext}
+                onShuffle={toggleShuffle}
+                onRepeat={cycleRepeat}
+                onLike={handleLike}
+                onPlaySong={(song) => playSong(song)}
+                queue={queue}
+                queueIndex={queueIndex}
+                onJump={(idx) => {
+                  const s = queue[idx];
+                  if (s) {
+                    setQueue(queue, idx);
+                    playSong(s);
+                  }
+                }}
+                onMove={move}
+                onRemove={remove}
+                onShuffleQueue={shuffle}
+              />
+            )}
+          </AnimatePresence>
+        </Suspense>
 
         <MobileNav />
-        <ContextMenu />
-        <AIPlaylistModal />
-        <AnnouncementModal />
-        <AnnouncementPanel />
+        <Suspense fallback={null}>
+          <ContextMenu />
+          <AIPlaylistModal />
+          <AnnouncementModal />
+          <AnnouncementPanel />
 
-        {showUpdatePopup && updateInfo && (
-          <UpdatePopup
-            data={updateInfo}
-            onClose={() => {
-              sessionStorage.setItem("dismissed_update_v", updateInfo.version);
-              setShowUpdatePopup(false);
-            }}
-          />
-        )}
+          {showUpdatePopup && updateInfo && (
+            <UpdatePopup
+              data={updateInfo}
+              onClose={() => {
+                sessionStorage.setItem("dismissed_update_v", updateInfo.version);
+                setShowUpdatePopup(false);
+              }}
+            />
+          )}
+        </Suspense>
       </div>
     </AppContext.Provider>
   );

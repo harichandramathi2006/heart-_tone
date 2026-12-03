@@ -189,7 +189,7 @@ export function ContextMenu() {
     <div className="fixed inset-0 z-[100]" onClick={hideContextMenu}>
       <div
         ref={menuRef}
-        className="absolute w-56 py-1.5 rounded-xl shadow-2xl shadow-black/70 backdrop-blur-xl animate-fadeIn"
+        className="absolute w-56 py-1.5 rounded-xl shadow-2xl shadow-black/70 animate-fadeIn"
         style={{
           left: x,
           top: y,

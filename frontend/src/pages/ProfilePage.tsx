@@ -244,7 +244,7 @@ export default function ProfilePage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="animate-fadeIn max-w-md mx-auto h-[70vh] flex flex-col items-center justify-center text-center">
+      <div className="animate-fadeIn max-w-md mx-auto min-h-[60dvh] flex flex-col items-center justify-center text-center px-2">
         <div className="w-24 h-24 rounded-full bg-white/[0.04] flex items-center justify-center mb-6 ring-4 ring-sp-green/10">
           <UserIcon size={40} className="text-white/40" />
         </div>
@@ -269,7 +269,7 @@ export default function ProfilePage() {
   return (
     <div className="animate-fadeIn max-w-3xl mx-auto pb-12">
       {/* Profile Header Banner */}
-      <div className="relative overflow-hidden rounded-[24px] sm:rounded-[32px] p-5 sm:p-6 md:p-8 border border-white/[0.06] bg-white/[0.01] backdrop-blur-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6 mb-8">
+      <div className="relative overflow-hidden rounded-[24px] sm:rounded-[32px] p-5 sm:p-6 md:p-8 border border-white/[0.06] bg-white/[0.02] md:bg-white/[0.01] md:backdrop-blur-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6 mb-8">
         <div className="absolute inset-0 bg-gradient-to-tr from-white/[0.01] to-transparent pointer-events-none" />
         
         <div className="flex flex-row items-center gap-4 sm:gap-6 relative z-10 min-w-0 flex-1 w-full sm:w-auto pr-12 sm:pr-0">

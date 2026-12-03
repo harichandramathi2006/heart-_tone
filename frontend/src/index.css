@@ -9,6 +9,24 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+button,
+a,
+[role="button"],
+input,
+select {
+  touch-action: manipulation;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Hide scrollbars on all elements */
 ::-webkit-scrollbar {
   display: none !important;

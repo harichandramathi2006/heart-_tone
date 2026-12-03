@@ -301,7 +301,16 @@ export const ArtistPage = () => {
       });
       setAlbums(sortedAlbums);
 
-      // Always use curated native language ecosystem for Fans Also Like
+      // Extract color from artist image immediately
+      const imgUrl = bestImg(mainArtist?.image);
+      if (imgUrl) {
+        extractColor(imgUrl).then((c) => c && setBgColor(c));
+      }
+
+      // Render artist profile, songs, and albums right away without blocking on 10 ecosystem lookups
+      setLoading(false);
+
+      // Load curated native language ecosystem for Fans Also Like in the background
       const artistNameStr = mainArtist?.name || artistId || "";
       const primaryLang = detectPrimaryLanguage(artistNameStr, sortedSongs);
       const ecosystemNames = ARTIST_ECOSYSTEMS[primaryLang] || ARTIST_ECOSYSTEMS["english"];
@@ -310,35 +319,29 @@ export const ArtistPage = () => {
         (n) => n.toLowerCase() !== artistNameStr.toLowerCase()
       ).slice(0, 10);
 
-      try {
-        const searchResults = await Promise.allSettled(
-          filteredNames.map((name) => searchArtists(name).catch(() => []))
-        );
+      Promise.allSettled(
+        filteredNames.map((name) => searchArtists(name).catch(() => []))
+      )
+        .then((searchResults) => {
+          const ecoArtists: any[] = [];
+          const seenArtistIds = new Set<string>();
 
-        const ecoArtists: any[] = [];
-        const seenArtistIds = new Set<string>();
-
-        for (const res of searchResults) {
-          if (res.status === "fulfilled" && Array.isArray(res.value) && res.value.length > 0) {
-            const matchedArtist = res.value[0];
-            const aId = String(matchedArtist.id || (matchedArtist as any).artistId || "");
-            if (aId && aId !== String(artistId) && !seenArtistIds.has(aId)) {
-              seenArtistIds.add(aId);
-              ecoArtists.push(matchedArtist);
+          for (const res of searchResults) {
+            if (res.status === "fulfilled" && Array.isArray(res.value) && res.value.length > 0) {
+              const matchedArtist = res.value[0];
+              const aId = String(matchedArtist.id || (matchedArtist as any).artistId || "");
+              if (aId && aId !== String(artistId) && !seenArtistIds.has(aId)) {
+                seenArtistIds.add(aId);
+                ecoArtists.push(matchedArtist);
+              }
             }
           }
-        }
 
-        setSimilarArtists(ecoArtists.slice(0, 10));
-      } catch {
-        setSimilarArtists([]);
-      }
-
-      // Extract color from artist image
-      const imgUrl = bestImg(mainArtist?.image);
-      if (imgUrl) {
-        extractColor(imgUrl).then((c) => c && setBgColor(c));
-      }
+          setSimilarArtists(ecoArtists.slice(0, 10));
+        })
+        .catch(() => {
+          setSimilarArtists([]);
+        });
     } finally {
       setLoading(false);
     }
@@ -396,10 +399,10 @@ export const ArtistPage = () => {
   };
 
   return (
-    <div className="animate-fadeIn pb-32 -mt-6 -mx-4 md:-mx-8">
+    <div className="animate-fadeIn pb-32 -mt-4 md:-mt-6 -mx-4 md:-mx-8">
       {/* ── Premium Hero Header ────────────────────────────────────────── */}
       <div
-        className="relative min-h-[340px] md:min-h-[400px] flex flex-col justify-end p-6 md:p-10 overflow-hidden"
+        className="relative min-h-[290px] sm:min-h-[340px] md:min-h-[400px] flex flex-col justify-end p-4 pt-16 sm:p-6 sm:pt-16 md:p-10 overflow-hidden"
         style={{
           background: `linear-gradient(to bottom, ${bgColor} 0%, #0e0e10 100%)`,
         }}
@@ -410,15 +413,15 @@ export const ArtistPage = () => {
         {/* Back Button */}
         <button
           onClick={() => navigate(-1)}
-          className="absolute top-6 left-6 z-20 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/80 hover:text-white hover:bg-black/60 transition-all"
+          className="absolute top-4 left-4 sm:top-6 sm:left-6 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/55 md:bg-black/40 md:backdrop-blur-md border border-white/10 flex items-center justify-center text-white/80 hover:text-white hover:bg-black/60 transition-all"
           aria-label="Go back"
         >
           <ChevronLeft size={20} />
         </button>
 
         {/* Artist Profile Content */}
-        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-end gap-6">
-          <div className="relative w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden shadow-2xl ring-4 ring-white/10 flex-shrink-0 bg-neutral-900">
+        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-end gap-4 sm:gap-6">
+          <div className="relative w-28 h-28 sm:w-36 sm:h-36 md:w-44 md:h-44 rounded-full overflow-hidden shadow-2xl ring-4 ring-white/10 flex-shrink-0 bg-neutral-900">
             <img
               src={img}
               alt={artist.name}
@@ -452,7 +455,7 @@ export const ArtistPage = () => {
               </button>
             </div>
 
-            <h1 className="text-4xl sm:text-6xl md:text-7xl font-black text-white tracking-tight leading-none">
+            <h1 className="text-3xl sm:text-5xl md:text-7xl font-black text-white tracking-tight leading-none break-words">
               {artist.name}
             </h1>
 

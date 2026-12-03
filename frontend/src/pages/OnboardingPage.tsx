@@ -406,7 +406,7 @@ export default function OnboardingPage() {
       </div>
 
       {/* ── Fixed Bottom Navigation Bar (Always Visible on Mobile & Desktop) ── */}
-      <div className="fixed bottom-0 left-0 right-0 z-50 bg-[#050505]/95 backdrop-blur-xl border-t border-white/[0.08] px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-[#050505]/98 md:bg-[#050505]/95 md:backdrop-blur-xl border-t border-white/[0.08] px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
         <div className="max-w-md mx-auto flex items-center justify-between gap-3">
           {step > 0 ? (
             <button

@@ -250,24 +250,24 @@ export default function PlaylistPage() {
   const playableSongs = localSongs.filter((s) => s.songId || (s as any).id).map(mapSong);
 
   return (
-    <div className="animate-fadeIn -mt-6 -mx-6">
+    <div className="animate-fadeIn -mt-4 md:-mt-6 -mx-4 md:-mx-8">
       {/* Header */}
-      <div className="px-6 pt-6 pb-6 bg-gradient-to-b from-white/[0.03] to-transparent">
+      <div className="px-4 sm:px-6 md:px-8 pt-4 sm:pt-6 pb-6 bg-gradient-to-b from-white/[0.03] to-transparent">
         <button
           onClick={() => navigate(-1)}
-          className="flex items-center gap-1.5 text-white/50 hover:text-white text-[13px] mb-6 transition-colors"
+          className="flex items-center gap-1.5 text-white/50 hover:text-white text-[13px] mb-4 sm:mb-6 transition-colors"
         >
           <ChevronLeft size={14} /> Back
         </button>
 
-        <div className="flex gap-6 flex-wrap items-end">
+        <div className="flex flex-col sm:flex-row gap-4 sm:gap-6 items-start sm:items-end">
           <img
             src={coverImg}
             onError={onImgErr}
-            className="w-48 h-48 md:w-52 md:h-52 object-cover rounded-2xl flex-shrink-0"
+            className="w-36 h-36 sm:w-48 sm:h-48 md:w-52 md:h-52 object-cover rounded-2xl flex-shrink-0"
             style={{ boxShadow: "0 24px 80px rgba(0,0,0,0.6)" }}
           />
-          <div className="flex flex-col justify-end min-w-0 pb-2">
+          <div className="flex flex-col justify-end min-w-0 pb-1 sm:pb-2 w-full">
             <div className="flex items-center gap-2 mb-2">
               <p className="text-[10px] font-bold text-white/40 uppercase tracking-[0.2em]">
                 Playlist
@@ -330,7 +330,7 @@ export default function PlaylistPage() {
       </div>
 
       {/* Actions */}
-      <div className="px-6 py-5 flex flex-wrap items-center gap-3 sm:gap-4">
+      <div className="px-4 sm:px-6 md:px-8 py-4 sm:py-5 flex flex-wrap items-center gap-3 sm:gap-4">
         <GreenButton
           onClick={() =>
             playableSongs.length && playSong(playableSongs[0], playableSongs)
@@ -412,7 +412,7 @@ export default function PlaylistPage() {
       </div>
 
       {/* Songs */}
-      <div className="px-6">
+      <div className="px-4 sm:px-6 md:px-8">
         {
           localSongs.length === 0 ? (
             <div className="text-center py-16">
@@ -424,7 +424,7 @@ export default function PlaylistPage() {
                 Search for songs to add to this playlist
               </p>
             </div>
-          ) : (
+          ) : reorderMode ? (
             <Reorder.Group
               axis="y"
               values={localSongs}
@@ -454,6 +454,37 @@ export default function PlaylistPage() {
                 );
               })}
             </Reorder.Group>
+          ) : (
+            <div className="space-y-0.5 pb-10">
+              {localSongs.map((s, i) => {
+                const mapped = mapSong(s);
+                if (!s.songId) return null;
+                return (
+                  <div key={s.songId} className="flex items-center group relative">
+                    <div className="flex-1 min-w-0">
+                      <SongRow
+                        song={mapped}
+                        index={i}
+                        isCurrent={currentSong?.id === s.songId}
+                        isPlaying={isPlaying}
+                        onPlay={() => playSong(mapped, playableSongs)}
+                        liked={!!likedSongs?.[s.songId]}
+                        onLike={handleLike}
+                      />
+                    </div>
+                    {isOwner && (
+                      <button
+                        onClick={() => handleRemoveSong(s.songId, s.title)}
+                        className="opacity-70 md:opacity-0 md:group-hover:opacity-100 p-2 text-white/30 hover:text-red-400 transition-all duration-200 flex-shrink-0"
+                        title="Remove from playlist"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )
         }
       </div >

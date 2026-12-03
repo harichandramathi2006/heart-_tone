@@ -7,20 +7,22 @@ import { getOfflineSongs } from "./utils/offlineDB";
 import { useOfflineStore } from "./store/offlineStore";
 
 import { AppLayout } from "./components/layout/AppLayout";
-import LoginPage from "./pages/LoginPage";
-import OnboardingPage from "./pages/OnboardingPage";
-
-import { HomePage, ArtistPage, AlbumPage, LikedPage } from "./pages";
-import LibraryPage from "./pages/LibraryPage";
-import ProfilePage from "./pages/ProfilePage";
-import PlaylistPage from "./pages/PlaylistPage";
-import DownloadsPage from "./pages/DownloadsPage";
-import { SearchPage } from "./pages/SearchPage";
+import { HomePage } from "./pages";
 import { PlayerProvider } from "./providers/PlayerProvider";
 import { AnalyticsTracker } from "./components/analytics/AnalyticsTracker";
-import AboutPage from "./pages/AboutPage";
 
-// Code-split heavy/secondary routes for ultra-fast initial load
+// Code-split all non-home/secondary routes so initial web & APK boot parses minimal JS
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const OnboardingPage = lazy(() => import("./pages/OnboardingPage"));
+const ArtistPage = lazy(() => import("./pages/ArtistPage").then((m) => ({ default: m.ArtistPage })));
+const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default: m.AlbumPage })));
+const LikedPage = lazy(() => import("./pages/LikedPage").then((m) => ({ default: m.LikedPage })));
+const LibraryPage = lazy(() => import("./pages/LibraryPage"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const PlaylistPage = lazy(() => import("./pages/PlaylistPage"));
+const DownloadsPage = lazy(() => import("./pages/DownloadsPage"));
+const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
+const AboutPage = lazy(() => import("./pages/AboutPage"));
 const SoulLinkPage = lazy(() => import("./pages/SoulLinkPage"));
 const ImportPage = lazy(() => import("./pages/ImportPage"));
 const SongSharePage = lazy(() => import("./pages/SongSharePage"));

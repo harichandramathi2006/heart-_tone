@@ -4,6 +4,7 @@ import React, {
   useEffect,
   useRef,
   useCallback,
+  useMemo,
 } from "react";
 import { usePlayerStore } from "../store/playerStore";
 import { useQueueStore } from "../store/queueStore";
@@ -56,30 +57,32 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const {
-    currentSong,
-    isPlaying,
-    volume,
-    isMuted,
-    repeatMode,
-    autoplay,
-    duration,
-    setCurrentTime,
-    setDuration,
-    togglePlay,
-    playSong,
-    pause,
-    resume,
-    seekTo,
-    setIsPlaying,
-    setIsBuffering,
-    sleepTimerActive,
-    sleepTimerSecondsLeft,
-    sleepTimerEndOnTrack,
-    setSleepTimer,
-  } = usePlayerStore();
+  // Fine-grained selectors so high-frequency currentTime ticks NEVER re-render the app shell
+  const currentSong = usePlayerStore((s) => s.currentSong);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const volume = usePlayerStore((s) => s.volume);
+  const isMuted = usePlayerStore((s) => s.isMuted);
+  const repeatMode = usePlayerStore((s) => s.repeatMode);
+  const autoplay = usePlayerStore((s) => s.autoplay);
+  const duration = usePlayerStore((s) => s.duration);
+  const setCurrentTime = usePlayerStore((s) => s.setCurrentTime);
+  const setDuration = usePlayerStore((s) => s.setDuration);
+  const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const playSong = usePlayerStore((s) => s.playSong);
+  const pause = usePlayerStore((s) => s.pause);
+  const resume = usePlayerStore((s) => s.resume);
+  const seekTo = usePlayerStore((s) => s.seekTo);
+  const setIsPlaying = usePlayerStore((s) => s.setIsPlaying);
+  const setIsBuffering = usePlayerStore((s) => s.setIsBuffering);
+  const sleepTimerActive = usePlayerStore((s) => s.sleepTimerActive);
+  const hasSleepTimerSeconds = usePlayerStore((s) => s.sleepTimerSecondsLeft !== null);
+  const sleepTimerEndOnTrack = usePlayerStore((s) => s.sleepTimerEndOnTrack);
 
-  const { next, prev, queue, queueIndex, addLast } = useQueueStore();
+  const next = useQueueStore((s) => s.next);
+  const prev = useQueueStore((s) => s.prev);
+  const queue = useQueueStore((s) => s.queue);
+  const queueIndex = useQueueStore((s) => s.queueIndex);
+  const addLast = useQueueStore((s) => s.addLast);
 
   // ── Refs & Synchronization Flags ──────────────────────────────────
   const isRemoteActionRef = useRef(false);
@@ -455,7 +458,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // ── Sleep Timer Countdown Logic ────────────────────────────────────
   useEffect(() => {
-    if (!sleepTimerActive || sleepTimerEndOnTrack || sleepTimerSecondsLeft === null) {
+    if (!sleepTimerActive || sleepTimerEndOnTrack || !hasSleepTimerSeconds) {
       return;
     }
 
@@ -480,7 +483,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [sleepTimerActive, sleepTimerEndOnTrack, sleepTimerSecondsLeft === null]);
+  }, [sleepTimerActive, sleepTimerEndOnTrack, hasSleepTimerSeconds]);
 
   // ── Audio Element Handlers ──────────────────────────────────────
   const handleTimeUpdate = () => {
@@ -744,19 +747,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     }, 2000);
   };
 
+  const contextValue = useMemo(
+    () => ({
+      audioRef: audioRef as React.RefObject<HTMLAudioElement>,
+      handleSeek,
+      duo: {
+        createSession: duo.createSession,
+        joinSession: duo.joinSession,
+        endSession: duo.endSession,
+        sendMessage: duo.sendMessage,
+      },
+    }),
+    [handleSeek, duo.createSession, duo.joinSession, duo.endSession, duo.sendMessage],
+  );
+
   return (
-    <PlayerContext.Provider
-      value={{
-        audioRef: audioRef as React.RefObject<HTMLAudioElement>,
-        handleSeek,
-        duo: {
-          createSession: duo.createSession,
-          joinSession: duo.joinSession,
-          endSession: duo.endSession,
-          sendMessage: duo.sendMessage,
-        },
-      }}
-    >
+    <PlayerContext.Provider value={contextValue}>
       {children}
       <audio
         ref={audioRef}

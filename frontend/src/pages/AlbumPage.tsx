@@ -88,34 +88,34 @@ export const AlbumPage = () => {
   );
 
   return (
-    <div className="animate-fadeIn -mt-6 -mx-6">
+    <div className="animate-fadeIn -mt-4 md:-mt-6 -mx-4 md:-mx-8">
       <div
-        className="px-6 pt-6 pb-6"
+        className="px-4 sm:px-6 md:px-8 pt-4 sm:pt-6 pb-6"
         style={{
           background: `linear-gradient(to bottom,${bgColor} 0%,#0e0e0e 100%)`,
         }}
       >
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-white/50 hover:text-white text-[13px] mb-6 transition-colors duration-200"
+          className="flex items-center gap-1.5 text-white/50 hover:text-white text-[13px] mb-4 sm:mb-6 transition-colors duration-200"
         >
           <ChevronLeft size={14} /> Back
         </button>
-        <div className="flex gap-6 flex-wrap items-end">
+        <div className="flex flex-col sm:flex-row gap-4 sm:gap-6 items-start sm:items-end">
           <img
             src={img}
             onError={onImgErr}
-            className="w-48 h-48 md:w-52 md:h-52 object-cover rounded-2xl flex-shrink-0"
+            className="w-36 h-36 sm:w-48 sm:h-48 md:w-52 md:h-52 object-cover rounded-2xl flex-shrink-0"
             style={{ boxShadow: "0 24px 80px rgba(0,0,0,0.6)" }}
           />
-          <div className="flex flex-col justify-end min-w-0 pb-2">
-            <p className="text-[10px] font-bold text-white/40 uppercase tracking-[0.2em] mb-2">
+          <div className="flex flex-col justify-end min-w-0 pb-1 sm:pb-2 w-full">
+            <p className="text-[10px] font-bold text-white/40 uppercase tracking-[0.2em] mb-1.5 sm:mb-2">
               Album
             </p>
-            <h1 className="text-3xl md:text-4xl font-black text-white mb-3 leading-tight tracking-tight">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-white mb-2 sm:mb-3 leading-tight tracking-tight break-words">
               {album.name}
             </h1>
-            <div className="flex items-center gap-2 flex-wrap text-[13px]">
+            <div className="flex items-center gap-2 flex-wrap text-xs sm:text-[13px]">
               <span className="font-semibold text-white">{artist}</span>
               <span className="text-white/20">·</span>
               <span className="text-white/50">{album.year}</span>
@@ -128,7 +128,7 @@ export const AlbumPage = () => {
         </div>
       </div>
 
-      <div className="px-6 py-5 flex items-center justify-between gap-4 flex-wrap">
+      <div className="px-4 sm:px-6 md:px-8 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4 flex-wrap">
         <div className="flex items-center gap-4">
           <GreenButton onClick={() => songs.length && onPlay(songs[0], songs)}>
             <Play size={16} className="fill-black" /> Play All
@@ -161,7 +161,7 @@ export const AlbumPage = () => {
         </div>
       </div>
 
-      <div className="px-6">
+      <div className="px-4 sm:px-6 md:px-8">
         <div className="flex items-center gap-3 px-3 py-2 border-b border-white/[0.04] text-[10px] font-semibold tracking-[0.15em] text-white/25 uppercase mb-1">
           <span className="w-5 text-center">#</span>
           <span className="flex-1">Title</span>

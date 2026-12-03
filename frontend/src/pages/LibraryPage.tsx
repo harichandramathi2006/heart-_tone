@@ -131,16 +131,16 @@ export default function LibraryPage() {
   return (
     <div className="animate-fadeIn">
       {/* Header */}
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-6 sm:mb-8">
         <div>
-          <h1 className="text-3xl font-black text-white tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
             Your Library
           </h1>
-          <p className="text-white/40 text-sm mt-1">
-            {user?.name}'s collection
+          <p className="text-white/40 text-xs sm:text-sm mt-1">
+            {user?.name || "Guest"}'s collection
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => gate(() => navigate("/import"), "Sign in to import your Spotify playlists")}
             className="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[12px] font-bold transition-all border border-[#1DB954]/30 bg-[#1DB954]/10 hover:bg-[#1DB954]/20 hover:border-[#1DB954]/50 text-white/70 hover:text-white active:scale-95 group"
@@ -209,40 +209,40 @@ export default function LibraryPage() {
       )}
 
       {/* Quick access cards */}
-      <div className="grid grid-cols-2 gap-3 mb-8">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3 mb-7 sm:mb-8">
         {/* Liked Songs */}
         <button
           onClick={() => navigate("/liked")}
-          className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-purple-600/20 to-purple-600/5 border border-purple-500/10 hover:border-purple-500/20 transition-all duration-300 group"
+          className="flex items-center gap-2.5 sm:gap-4 p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-purple-600/20 to-purple-600/5 border border-purple-500/10 hover:border-purple-500/20 transition-all duration-300 group min-w-0"
         >
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center flex-shrink-0">
-            <Heart size={20} className="text-white fill-white" />
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center flex-shrink-0">
+            <Heart className="w-4 h-4 sm:w-5 sm:h-5 text-white fill-white" />
           </div>
-          <div className="text-left min-w-0">
-            <p className="text-white font-bold text-sm truncate">Liked Songs</p>
-            <p className="text-white/40 text-xs">{likedCount} songs</p>
+          <div className="text-left min-w-0 flex-1">
+            <p className="text-white font-bold text-xs sm:text-sm truncate">Liked Songs</p>
+            <p className="text-white/40 text-[11px] sm:text-xs truncate">{likedCount} songs</p>
           </div>
           <ChevronRight
-            size={16}
-            className="text-white/20 ml-auto group-hover:text-white/50 transition-colors"
+            size={15}
+            className="text-white/20 flex-shrink-0 group-hover:text-white/50 transition-colors hidden sm:block"
           />
         </button>
 
         {/* AI Playlist Builder */}
         <button
           onClick={() => openAIPlaylist()}
-          className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-sp-green/20 to-sp-green/5 border border-sp-green/10 hover:border-sp-green/20 transition-all duration-300 group"
+          className="flex items-center gap-2.5 sm:gap-4 p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-sp-green/20 to-sp-green/5 border border-sp-green/10 hover:border-sp-green/20 transition-all duration-300 group min-w-0"
         >
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-sp-green to-emerald-600 flex items-center justify-center flex-shrink-0">
-            <Sparkles size={20} className="text-black" />
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-sp-green to-emerald-600 flex items-center justify-center flex-shrink-0">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-black" />
           </div>
-          <div className="text-left min-w-0">
-            <p className="text-white font-bold text-sm truncate">AI Builder</p>
-            <p className="text-white/40 text-xs">Create with AI</p>
+          <div className="text-left min-w-0 flex-1">
+            <p className="text-white font-bold text-xs sm:text-sm truncate">AI Builder</p>
+            <p className="text-white/40 text-[11px] sm:text-xs truncate">Create with AI</p>
           </div>
           <ChevronRight
-            size={16}
-            className="text-white/20 ml-auto group-hover:text-white/50 transition-colors"
+            size={15}
+            className="text-white/20 flex-shrink-0 group-hover:text-white/50 transition-colors hidden sm:block"
           />
         </button>
       </div>

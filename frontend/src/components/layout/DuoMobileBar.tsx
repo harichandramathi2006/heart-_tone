@@ -21,17 +21,20 @@ export const DuoMobileBar = ({
   return (
     <div
       className="fixed left-0 right-0 md:hidden z-[41] animate-fadeUp"
-      style={{ bottom: "calc(3.5rem + 4rem)" }}
+      style={{
+        bottom: currentSong
+          ? "calc(8.75rem + env(safe-area-inset-bottom, 0px))"
+          : "calc(4.65rem + env(safe-area-inset-bottom, 0px))",
+      }}
     >
       <div
-        className="mx-2.5 rounded-2xl overflow-hidden"
+        className="mx-2.5 rounded-2xl overflow-hidden md:backdrop-blur-xl"
         style={{
           background:
-            "linear-gradient(135deg, rgba(29,185,84,0.12), rgba(10,10,10,0.97))",
+            "linear-gradient(135deg, rgba(29,185,84,0.14), rgba(10,10,12,0.97))",
           border: "1px solid rgba(29,185,84,0.25)",
           boxShadow:
             "0 -4px 24px rgba(0,0,0,0.5), 0 0 30px rgba(29,185,84,0.08)",
-          backdropFilter: "blur(20px)",
         }}
       >
         <div

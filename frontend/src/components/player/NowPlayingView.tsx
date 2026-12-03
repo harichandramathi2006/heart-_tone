@@ -435,11 +435,10 @@ export const NowPlayingView = ({
                 {/* Horizontal volume popup */}
                 {showVol && (
                   <div
-                    className="absolute bottom-full right-0 mb-4 flex items-center gap-2 py-2 px-3 rounded-2xl z-50"
+                    className="absolute bottom-full right-0 mb-4 flex items-center gap-2 py-2 px-3 rounded-2xl z-50 md:backdrop-blur-2xl"
                     style={{
-                      background: "rgba(18,18,18,0.95)",
+                      background: "rgba(18,18,22,0.97)",
                       border: "1px solid rgba(255,255,255,0.08)",
-                      backdropFilter: "blur(24px)",
                       boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
                     }}
                     onMouseEnter={() => {
@@ -803,7 +802,7 @@ export const NowPlayingView = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-end sm:items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
+            className="fixed inset-0 bg-black/85 md:bg-black/80 md:backdrop-blur-md z-[100] flex items-end sm:items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
             onClick={() => setShowSleepTimerMenu(false)}
             onTouchStart={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
@@ -813,7 +812,7 @@ export const NowPlayingView = ({
               animate={{ y: 0, scale: 1 }}
               exit={{ y: "100%", scale: 0.95 }}
               transition={{ type: "spring", damping: 25, stiffness: 350 }}
-              className="w-full max-w-sm max-h-[85vh] sm:max-h-[80vh] flex flex-col bg-zinc-900/95 border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl my-0 sm:my-auto overflow-hidden select-none"
+              className="w-full max-w-sm max-h-[85vh] sm:max-h-[80vh] flex flex-col bg-zinc-900 md:bg-zinc-900/95 border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl md:backdrop-blur-xl my-0 sm:my-auto overflow-hidden select-none"
               onClick={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
               onTouchMove={(e) => e.stopPropagation()}

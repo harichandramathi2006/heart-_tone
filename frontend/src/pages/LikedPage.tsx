@@ -51,7 +51,7 @@ export const LikedPage = () => {
   return (
     <div className="animate-fadeIn">
       <div
-        className="flex items-end gap-6 mb-10 p-7 rounded-3xl overflow-hidden relative"
+        className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-6 mb-7 sm:mb-10 p-5 sm:p-7 rounded-2xl sm:rounded-3xl overflow-hidden relative"
         style={{
           background:
             "linear-gradient(135deg,#450af5 0%,#8b5cf6 50%,#c4efd9 100%)",
@@ -59,22 +59,22 @@ export const LikedPage = () => {
       >
         <div className="absolute inset-0 bg-black/10" />
         <div
-          className="relative w-36 h-36 md:w-40 md:h-40 rounded-2xl flex items-center justify-center flex-shrink-0"
+          className="relative w-24 h-24 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-2xl flex items-center justify-center flex-shrink-0"
           style={{
             background: "linear-gradient(135deg,#450af5,#8b5cf6)",
             boxShadow: "0 20px 60px rgba(69,10,245,0.4)",
           }}
         >
-          <Heart size={56} className="text-white fill-white" />
+          <Heart className="w-10 h-10 sm:w-14 sm:h-14 text-white fill-white" />
         </div>
-        <div className="pb-2 relative">
+        <div className="pb-1 sm:pb-2 relative">
           <p className="text-[10px] font-bold text-white/60 uppercase tracking-[0.2em] mb-1">
             Playlist
           </p>
-          <h1 className="text-3xl md:text-4xl font-black text-white tracking-tight">
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-white tracking-tight">
             Liked Songs
           </h1>
-          <p className="text-white/60 text-[13px] mt-2">{songs.length} songs</p>
+          <p className="text-white/60 text-xs sm:text-[13px] mt-1.5 sm:mt-2">{songs.length} songs</p>
         </div>
       </div>
 
@@ -151,7 +151,7 @@ export const LikedPage = () => {
             Click the ♥ icon next to any song
           </p>
         </div>
-      ) : (
+      ) : reorderMode ? (
         <Reorder.Group
           axis="y"
           values={songs}
@@ -171,6 +171,21 @@ export const LikedPage = () => {
             />
           ))}
         </Reorder.Group>
+      ) : (
+        <div className="space-y-1 pb-10">
+          {songs.map((s: any, i) => (
+            <SongRow
+              key={s.id}
+              song={s}
+              index={i}
+              isCurrent={currentSong?.id === s.id}
+              isPlaying={isPlaying}
+              onPlay={() => onPlay(s, songs)}
+              liked
+              onLike={onLike}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
